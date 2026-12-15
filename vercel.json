@@ -8,6 +8,6 @@
   "rewrites": [
     { "source": "/api/stream", "destination": "/api/stream" },
     { "source": "/api/stream/(.*)", "destination": "/api/stream?token=$1" },
-    { "source": "/api/(.*)", "destination": "/api/index" }
+    { "source": "/api/(.*)", "destination": "/api/index?__path=/api/$1" }
   ]
 }

@@ -88,9 +88,14 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
         self.end_headers()
 
-    def do_GET(self):
+    def _resolve_path(self):
         parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+        path = qs.get("__path", [parsed.path])[0]
+        return path, qs
+
+    def do_GET(self):
+        path, qs = self._resolve_path()
 
         if path == "/api/info":
             host = self.headers.get("Host") or ""
@@ -113,7 +118,6 @@ class handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/qr":
-            qs = urllib.parse.parse_qs(parsed.query)
             qr_data = qs.get("data", ["https://vercel.com"])[0]
             buf = io.BytesIO()
             qr = segno.make(qr_data, error="m")
@@ -130,8 +134,7 @@ class handler(BaseHTTPRequestHandler):
         self._send_json(404, {"ok": False, "error": "Endpoint không tồn tại"})
 
     def do_POST(self):
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
+        path, _qs = self._resolve_path()
 
         try:
             body = self._read_json_body()
