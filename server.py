@@ -577,6 +577,90 @@ def _resolve_short_url_if_needed(raw_url: str) -> tuple[str, str | None, str | N
         return raw_url, None, None
 
 
+def _extract_ssstik_fallback(target_url: str, item_struct: dict | None = None) -> dict | None:
+    """
+    Fallback extractor for TikTok Shop / E-Commerce videos where TikTok's web
+    itemStruct withholds playAddr/bitrateInfo (MEDIA_WITHHELD).
+    Returns { 'formats': [...], 'headers': {...} } or None.
+    """
+    ua = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    )
+    try:
+        home_req = urllib.request.Request("https://ssstik.io/en-1", headers={"User-Agent": ua})
+        with urllib.request.urlopen(home_req, timeout=10) as r:
+            home_html = r.read().decode("utf-8", errors="ignore")
+        m_tt = re.search(r"s_tt\s*=\s*'([^']+)'", home_html) or re.search(r"tt:'([^']+)'", home_html)
+        tt = m_tt.group(1) if m_tt else "YzVoaFE0"
+
+        post_data = urllib.parse.urlencode({"id": target_url, "locale": "en", "tt": tt}).encode("utf-8")
+        post_req = urllib.request.Request(
+            "https://ssstik.io/abc?url=dl",
+            data=post_data,
+            headers={
+                "User-Agent": ua,
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "Origin": "https://ssstik.io",
+                "Referer": "https://ssstik.io/en-1",
+                "HX-Request": "true",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(post_req, timeout=14) as r2:
+            resp_html = r2.read().decode("utf-8", errors="ignore")
+
+        vid_meta = (item_struct or {}).get("video") if isinstance(item_struct, dict) else {}
+        if not isinstance(vid_meta, dict):
+            vid_meta = {}
+        w = int(vid_meta.get("width") or 576)
+        h = int(vid_meta.get("height") or 1024)
+        fsize = int(vid_meta.get("size") or 0) or None
+
+        formats = []
+        seen_urls = set()
+        for m in re.finditer(r'<a[^>]*href="(https?://[^"]+)"[^>]*>(.*?)</a>', resp_html, re.S):
+            tag = m.group(0)
+            href = m.group(1).replace("&amp;", "&")
+            if href in seen_urls:
+                continue
+            seen_urls.add(href)
+            tag_lower = tag.lower()
+            text_clean = re.sub(r"<[^>]+>", "", m.group(2)).strip().lower()
+
+            if "music" in tag_lower or "mp3" in text_clean:
+                formats.append(
+                    {
+                        "format_id": "audio",
+                        "url": href,
+                        "ext": "mp3",
+                        "vcodec": "none",
+                        "acodec": "mp3",
+                    }
+                )
+            elif "without_watermark" in tag_lower or "watermark" in text_clean or "tikcdn.io" in href:
+                is_hd_tag = "hd" in tag_lower or "hd" in text_clean
+                formats.append(
+                    {
+                        "format_id": "ssstik_hd" if is_hd_tag else "ssstik_mp4",
+                        "url": href,
+                        "ext": "mp4",
+                        "vcodec": "h264",
+                        "acodec": "aac",
+                        "width": w,
+                        "height": h,
+                        "filesize": fsize,
+                        "tbr": 1500 if is_hd_tag else 1000,
+                    }
+                )
+
+        if any(f.get("vcodec") != "none" for f in formats):
+            return {"formats": formats, "headers": {"User-Agent": ua}}
+        return None
+    except Exception:
+        return None
+
+
 def resolve_single_tiktok_url(raw_url: str, settings: dict | None = None, _allow_auto_retry: bool = True) -> dict:
     """
     Resolve a single TikTok link (short or full), extract HD no-watermark video streams,
@@ -630,7 +714,43 @@ def resolve_single_tiktok_url(raw_url: str, settings: dict | None = None, _allow
             cart_info = analyze_shopping_cart(item_struct)
             selected = select_best_formats((info or {}).get("formats") or [])
 
-            # Auto-retry with local browser cookies if TikTok withheld video stream for an EC/Shop video!
+            base_headers = dict((info or {}).get("http_headers") or {})
+            if "Referer" not in base_headers:
+                base_headers["Referer"] = webpage_url
+
+            # Fallback 1: Public ssstik extractor for TikTok Shop (isECVideo) MEDIA_WITHHELD posts
+            if not selected["ultra_hd"]:
+                fb = _extract_ssstik_fallback(webpage_url or raw_url, item_struct)
+                if fb and fb.get("formats"):
+                    selected = select_best_formats(fb["formats"])
+                    base_headers = dict(fb.get("headers") or base_headers)
+                    if not info and isinstance(item_struct, dict):
+                        author_obj = item_struct.get("author") if isinstance(item_struct.get("author"), dict) else {}
+                        stats_obj = item_struct.get("stats") if isinstance(item_struct.get("stats"), dict) else {}
+                        music_obj = item_struct.get("music") if isinstance(item_struct.get("music"), dict) else {}
+                        video_obj = item_struct.get("video") if isinstance(item_struct.get("video"), dict) else {}
+                        info = {
+                            "id": video_id,
+                            "title": (item_struct.get("desc") or "")[:72] or f"TikTok #{video_id}",
+                            "description": item_struct.get("desc") or "",
+                            "uploader": author_obj.get("uniqueId") or uploader,
+                            "channel": author_obj.get("nickname") or uploader,
+                            "uploader_url": f"https://www.tiktok.com/@{author_obj.get('uniqueId') or uploader}",
+                            "duration": video_obj.get("duration") or 0,
+                            "timestamp": item_struct.get("createTime"),
+                            "view_count": stats_obj.get("playCount") or 0,
+                            "like_count": stats_obj.get("diggCount") or 0,
+                            "comment_count": stats_obj.get("commentCount") or 0,
+                            "repost_count": stats_obj.get("shareCount") or 0,
+                            "save_count": stats_obj.get("collectCount") or 0,
+                            "track": music_obj.get("title") or "Âm thanh gốc",
+                            "artists": [music_obj.get("authorName")] if music_obj.get("authorName") else [],
+                            "thumbnail": video_obj.get("cover") or video_obj.get("originCover"),
+                        }
+                        uploader = info["uploader"]
+                        webpage_url = f"https://www.tiktok.com/@{uploader}/video/{video_id}"
+
+            # Fallback 2: Auto-retry with local cookies/browser if still withheld
             if not selected["ultra_hd"] and _allow_auto_retry and settings.get("cookie_mode") == "none":
                 if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 10:
                     retry_res = resolve_single_tiktok_url(
@@ -650,11 +770,7 @@ def resolve_single_tiktok_url(raw_url: str, settings: dict | None = None, _allow
                     except Exception:
                         pass
 
-            base_headers = dict((info or {}).get("http_headers") or {})
-            if "Referer" not in base_headers:
-                base_headers["Referer"] = webpage_url
-
-            # Check if video stream was withheld by TikTok (common on certain locked Shop/EC posts without cookies)
+            # Check if video stream was still withheld by TikTok (common on certain locked Shop/EC posts without cookies)
             if not selected["ultra_hd"]:
                 is_ec = cart_info.get("has_cart")
                 desc_fallback = (item_struct.get("desc") if isinstance(item_struct, dict) else "") or ""
