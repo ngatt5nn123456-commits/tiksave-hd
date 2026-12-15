@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+data/cookies.txt
+data/settings.json
+downloads/
+.vercel/
+.env
+.env.local

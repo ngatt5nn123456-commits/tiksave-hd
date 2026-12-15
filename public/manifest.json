@@ -1,0 +1,18 @@
+{
+  "name": "TikSave HD - Tải TikTok & Nhận diện Giỏ hàng",
+  "short_name": "TikSave HD",
+  "description": "Tải video TikTok Full HD không logo, tự động phân loại video gắn giỏ hàng TikTok Shop và không gắn giỏ.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TikSave HD" />
+  <title>TikSave HD · Tải TikTok HD & Nhận diện Giỏ hàng</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-cyan"></div>
+  <div class="bg-glow bg-glow-pink"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="/icon.svg" alt="TikSave HD" class="brand-logo" />
+      <div>
+        <h1 class="brand-title">TikSave <span>HD</span></h1>
+        <p class="brand-sub">Tải Không Logo · Nhận diện Giỏ hàng</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnOpenQr" class="icon-btn" title="Mở trên Điện thoại bằng QR">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="7" height="7" rx="1"/>
+          <rect x="14" y="3" width="7" height="7" rx="1"/>
+          <rect x="3" y="14" width="7" height="7" rx="1"/>
+          <path d="M14 14h3v3h-3zM18 18h3v3h-3zM18 14h3M14 18v3"/>
+        </svg>
+        <span>QR ĐT</span>
+      </button>
+      <button id="btnOpenSettings" class="icon-btn" title="Cài đặt & Cookie mở khóa Shop">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span id="cookieBadgeDot" class="status-dot hidden"></span>
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Input Panel -->
+    <section class="card input-card">
+      <div class="input-header">
+        <span class="input-label">Dán 1 link hoặc danh sách nhiều link TikTok</span>
+        <span id="detectedCountBadge" class="pill-count">0 link</span>
+      </div>
+
+      <textarea
+        id="urlInput"
+        rows="4"
+        placeholder="Dán link video gắn giỏ hoặc không gắn giỏ vào đây...&#10;Hỗ trợ dán cả đoạn văn bản sao chép từ nút Chia sẻ TikTok (vt.tiktok.com, vm.tiktok.com, tiktok.com/@.../video/...)"
+      ></textarea>
+
+      <div class="quality-mode-bar">
+        <span class="q-title">Chế độ tải mặc định:</span>
+        <div class="segmented" role="group">
+          <button type="button" class="seg-btn active" data-qmode="mobile_hd">
+            📱 HD Chuẩn ĐT (H.264)
+          </button>
+          <button type="button" class="seg-btn" data-qmode="ultra_hd">
+            ✨ Ultra HD (1080p Max)
+          </button>
+        </div>
+      </div>
+
+      <div class="action-row">
+        <button id="btnPaste" type="button" class="btn btn-secondary">
+          📋 Dán nhanh
+        </button>
+        <button id="btnClear" type="button" class="btn btn-ghost hidden">
+          ✕ Xóa
+        </button>
+        <button id="btnAnalyze" type="button" class="btn btn-primary">
+          <span class="btn-text">🚀 Phân tích & Tải HD</span>
+        </button>
+      </div>
+
+      <!-- Progress bar for batch -->
+      <div id="progressWrap" class="progress-wrap hidden">
+        <div class="progress-info">
+          <span id="progressText">Đang xử lý link TikTok...</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progressBar" class="progress-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Filter & Batch Toolbar -->
+    <section id="resultsToolbar" class="toolbar-section hidden">
+      <div class="filter-tabs">
+        <button class="filter-tab active" data-filter="all">
+          Tất cả <span id="countAll" class="tab-badge">0</span>
+        </button>
+        <button class="filter-tab tab-cart" data-filter="cart">
+          🛒 Có gắn giỏ <span id="countCart" class="tab-badge">0</span>
+        </button>
+        <button class="filter-tab tab-nocart" data-filter="nocart">
+          🎬 Không gắn giỏ <span id="countNoCart" class="tab-badge">0</span>
+        </button>
+      </div>
+
+      <div class="batch-bar">
+        <button id="btnDownloadAllFiltered" class="btn btn-batch">
+          ⬇️ Tải tất cả mục đang chọn (<span id="batchTargetCount">0</span> video)
+        </button>
+      </div>
+    </section>
+
+    <!-- Results List -->
+    <section id="resultsList" class="results-list"></section>
+
+    <!-- Feature Guide Footer when empty -->
+    <section id="emptyGuide" class="guide-grid">
+      <div class="guide-item">
+        <div class="guide-icon">🛒</div>
+        <div>
+          <h3>Phân biệt Giỏ hàng thông minh</h3>
+          <p>Tự động nhận diện video có gắn giỏ hàng TikTok Shop, hiển thị tên sản phẩm, mã SP và không bị nhầm với nhãn CapCut hay vị trí.</p>
+        </div>
+      </div>
+      <div class="guide-item">
+        <div class="guide-icon">💎</div>
+        <div>
+          <h3>Full HD Không Logo (No Watermark)</h3>
+          <p>Hỗ trợ cả bản H.264 tương thích 100% ứng dụng Ảnh trên iPhone/Android lẫn bản Ultra HD 1080p sắc nét nhất.</p>
+        </div>
+      </div>
+      <div class="guide-item">
+        <div class="guide-icon">📦</div>
+        <div>
+          <h3>Tải Đơn & Hàng Loạt tự đặt tên</h3>
+          <p>Dán nhiều link cùng lúc, lọc riêng video Có giỏ / Không giỏ và tự gắn tiền tố <code>[GIO-HANG]</code> hoặc <code>[KHONG-GIO]</code> vào tên file.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- QR Connect Modal -->
+  <div id="qrModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>📱 Mở trên Điện thoại</h2>
+        <button class="close-btn" data-close="qrModal">✕</button>
+      </div>
+      <div class="modal-body qr-body">
+        <p class="modal-desc">Kết nối điện thoại <strong>cùng mạng Wi-Fi</strong> với máy tính này, sau đó mở Camera điện thoại quét mã QR bên dưới:</p>
+        <div class="qr-box">
+          <img id="qrImage" alt="QR Code kết nối điện thoại" />
+        </div>
+        <div class="url-copy-box">
+          <input id="lanUrlInput" type="text" readonly />
+          <button id="btnCopyLanUrl" class="btn btn-secondary btn-sm">Sao chép</button>
+        </div>
+        <div id="extraIpsList" class="extra-ips"></div>
+        <div class="pwa-tip">
+          <strong>💡 Mẹo dùng như App thật trên ĐT:</strong>
+          <ul>
+            <li><strong>iPhone (Safari):</strong> Bấm nút <em>Chia sẻ</em> (ô vuông mũi tên lên) → chọn <strong>Thêm vào MH chính</strong>.</li>
+            <li><strong>Android (Chrome):</strong> Bấm dấu <em>3 chấm</em> góc trên → chọn <strong>Thêm vào màn hình chính / Cài đặt ứng dụng</strong>.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings & Cookie Unlocker Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>⚙️ Cài đặt & Mở khóa TikTok Shop</h2>
+        <button class="close-btn" data-close="settingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          Đa số video tải được ngay không cần cấu hình. Tuy nhiên, một số <strong>video gắn giỏ hàng TikTok Shop</strong> bị TikTok khóa luồng khách (<code>MEDIA_WITHHELD</code>). Bật Cookie giúp tải 100% các video này ở chuẩn HD.
+        </p>
+
+        <label class="field-label">Chế độ xác thực Cookie TikTok</label>
+        <select id="cookieModeSelect" class="input-select">
+          <option value="none">Tự động (Không cần Cookie - tự thử trình duyệt nếu bị khóa)</option>
+          <option value="browser">Lấy Cookie tự động từ trình duyệt trên máy chủ (Edge / Chrome)</option>
+          <option value="file">Dùng SessionID hoặc file cookies.txt tự dán</option>
+        </select>
+
+        <div id="browserSelectGroup" class="field-group hidden">
+          <label class="field-label">Chọn trình duyệt đã đăng nhập TikTok trên máy tính</label>
+          <select id="browserNameSelect" class="input-select">
+            <option value="edge">Microsoft Edge</option>
+            <option value="chrome">Google Chrome</option>
+            <option value="firefox">Mozilla Firefox</option>
+          </select>
+        </div>
+
+        <div id="cookieFileGroup" class="field-group hidden">
+          <label class="field-label">Cách 1: Dán nhanh giá trị cookie <code>sessionid</code> của TikTok</label>
+          <input id="sessionIdInput" type="password" class="input-text" placeholder="Ví dụ: 9a8b7c6d5e4f3a2b1c..." />
+
+          <label class="field-label" style="margin-top:10px;">Hoặc Cách 2: Dán nội dung <code>cookies.txt</code> (chuẩn Netscape)</label>
+          <textarea id="cookiesTxtInput" rows="4" class="input-textarea" placeholder="# Netscape HTTP Cookie File..."></textarea>
+          <p id="cookieFileStatus" class="status-note"></p>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="saveServerCopyCheck" />
+          <span>Lưu thêm 1 bản sao MP4 vào thư mục <code>downloads/</code> trên máy tính</span>
+        </label>
+
+        <div class="modal-footer">
+          <button id="btnClearCookies" type="button" class="btn btn-ghost">Xóa Cookie đã lưu</button>
+          <button id="btnSaveSettings" type="button" class="btn btn-primary">Lưu cài đặt</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inline Video Preview Modal -->
+  <div id="previewModal" class="modal-backdrop hidden">
+    <div class="modal-card preview-card">
+      <div class="modal-header">
+        <h2 id="previewTitle">Xem trước Video HD</h2>
+        <button class="close-btn" data-close="previewModal">✕</button>
+      </div>
+      <div class="preview-video-wrap">
+        <video id="previewVideo" controls playsinline></video>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
