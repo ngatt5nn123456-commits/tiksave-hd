@@ -32,15 +32,25 @@ from pathlib import Path
 import segno
 import yt_dlp
 
+import tempfile
+
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "public"
-DATA_DIR = BASE_DIR / "data"
-DOWNLOADS_DIR = BASE_DIR / "downloads"
+if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+    _WRITABLE_BASE = Path(tempfile.gettempdir()) / "tiksave_data"
+    DATA_DIR = _WRITABLE_BASE
+    DOWNLOADS_DIR = _WRITABLE_BASE / "downloads"
+else:
+    DATA_DIR = BASE_DIR / "data"
+    DOWNLOADS_DIR = BASE_DIR / "downloads"
 COOKIES_FILE = DATA_DIR / "cookies.txt"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
+try:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    pass
 
 # In-memory cache of resolved media tokens for authenticated streaming to phones
 # token -> { url, headers, cookies, filename, filesize, content_type, created_at }
