@@ -6,6 +6,9 @@
     activeFilter: 'all',      // 'all' | 'cart' | 'nocart'
     items: [],
     serverInfo: null,
+    lastAnalyzedKey: '',
+    isAnalyzing: false,
+    pendingAutoDownload: false,
   };
 
   // DOM Elements
@@ -115,7 +118,22 @@
     }
   }
 
-  urlInput.addEventListener('input', updateDetectedCount);
+  let bgAnalyzeTimer = null;
+  urlInput.addEventListener('input', () => {
+    updateDetectedCount();
+  });
+
+  // Auto-run background analysis immediately when user pastes a TikTok link
+  urlInput.addEventListener('paste', () => {
+    clearTimeout(bgAnalyzeTimer);
+    bgAnalyzeTimer = setTimeout(() => {
+      updateDetectedCount();
+      const urls = extractUrls(urlInput.value);
+      if (urls.length > 0) {
+        runAnalyze({ autoDownload: urls.length === 1, silent: true });
+      }
+    }, 120);
+  });
 
   // Quality mode segmented control
   document.querySelectorAll('.seg-btn').forEach((btn) => {
@@ -127,7 +145,7 @@
     });
   });
 
-  // Paste from clipboard
+  // Paste from clipboard & auto-download
   btnPaste.addEventListener('click', async () => {
     try {
       if (!navigator.clipboard || !navigator.clipboard.readText) {
@@ -140,11 +158,14 @@
         showToast('Bộ nhớ tạm đang trống');
         return;
       }
-      urlInput.value = urlInput.value.trim()
-        ? `${urlInput.value.trim()}\n${clip.trim()}`
-        : clip.trim();
+      urlInput.value = clip.trim();
       updateDetectedCount();
-      showToast('Đã dán nội dung từ bộ nhớ tạm');
+      const urls = extractUrls(urlInput.value);
+      if (urls.length > 0) {
+        runAnalyze({ autoDownload: urls.length === 1, silent: false });
+      } else {
+        showToast('Đã dán, nhưng chưa thấy link TikTok hợp lệ');
+      }
     } catch {
       urlInput.focus();
       showToast('Hãy chạm giữ vào ô nhập và bấm Dán');
@@ -153,20 +174,58 @@
 
   btnClear.addEventListener('click', () => {
     urlInput.value = '';
+    state.lastAnalyzedKey = '';
     updateDetectedCount();
     urlInput.focus();
   });
 
-  // Analyze single or batch links progressively
-  btnAnalyze.addEventListener('click', async () => {
+  async function downloadReadyItems(items) {
+    const valid = (items || []).filter((x) => x.ok && getPreferredDownload(x));
+    if (!valid.length) return;
+    if (valid.length === 1) {
+      const dl = getPreferredDownload(valid[0]);
+      triggerBrowserDownload(dl.download_url, dl.filename);
+      showToast('Đang tải video HD về máy...');
+      return;
+    }
+    for (let i = 0; i < valid.length; i++) {
+      const dl = getPreferredDownload(valid[i]);
+      triggerBrowserDownload(dl.download_url, dl.filename);
+      await new Promise((r) => setTimeout(r, 1150));
+    }
+    showToast(`Đã kích hoạt tải ${valid.length} video HD!`);
+  }
+
+  async function runAnalyze({ autoDownload = true, silent = false } = {}) {
     const urls = extractUrls(urlInput.value);
     if (urls.length === 0) {
-      showToast('Vui lòng dán ít nhất 1 đường dẫn video TikTok!');
-      urlInput.focus();
+      if (!silent) {
+        showToast('Vui lòng dán ít nhất 1 đường dẫn video TikTok!');
+        urlInput.focus();
+      }
       return;
     }
 
+    const key = urls.join('|');
+    // If already analyzed in background, download immediately on user click!
+    if (key === state.lastAnalyzedKey && state.items.some((x) => x.ok)) {
+      if (autoDownload) {
+        await downloadReadyItems(state.items);
+      }
+      return;
+    }
+
+    if (state.isAnalyzing) {
+      if (autoDownload) state.pendingAutoDownload = true;
+      return;
+    }
+
+    state.isAnalyzing = true;
+    state.pendingAutoDownload = autoDownload;
     btnAnalyze.disabled = true;
+    const btnTextEl = btnAnalyze.querySelector('.btn-text');
+    if (btnTextEl) btnTextEl.textContent = '⏳ Đang lấy video HD...';
+
     progressWrap.classList.remove('hidden');
     state.items = [];
     state.activeFilter = 'all';
@@ -180,9 +239,9 @@
       for (let i = 0; i < urls.length; i += batchSize) {
         const chunk = urls.slice(i, i + batchSize);
         const pctStart = Math.round((completed / urls.length) * 100);
-        progressText.textContent = `Đang phân tích & kiểm tra giỏ hàng (${completed + 1}/${urls.length})...`;
+        progressText.textContent = `Đang lấy luồng video HD (${completed + 1}/${urls.length})...`;
         progressPct.textContent = `${pctStart}%`;
-        progressBar.style.width = `${Math.max(8, pctStart)}%`;
+        progressBar.style.width = `${Math.max(12, pctStart)}%`;
 
         const resp = await fetch('/api/analyze', {
           method: 'POST',
@@ -191,7 +250,7 @@
         });
         const data = await resp.json();
         if (!resp.ok || !data.ok) {
-          throw new Error(data.error || 'Lỗi máy chủ khi phân tích link');
+          throw new Error(data.error || 'Lỗi máy chủ khi xử lý link');
         }
 
         state.items.push(...(data.items || []));
@@ -202,18 +261,31 @@
         renderResults();
       }
 
+      state.lastAnalyzedKey = key;
       const okCount = state.items.filter((x) => x.ok).length;
-      const cartCount = state.items.filter((x) => x.ok && x.cart?.has_cart).length;
-      showToast(`Hoàn tất ${okCount}/${urls.length} video (${cartCount} video gắn giỏ)`);
+      if (okCount > 0 && state.pendingAutoDownload) {
+        await downloadReadyItems(state.items);
+      } else if (okCount > 0) {
+        const cartCount = state.items.filter((x) => x.ok && x.cart?.has_cart).length;
+        showToast(`Sẵn sàng ${okCount} video (${cartCount} gắn giỏ)`);
+      }
     } catch (err) {
       showToast(err.message || 'Có lỗi xảy ra khi kết nối máy chủ');
     } finally {
+      state.isAnalyzing = false;
+      state.pendingAutoDownload = false;
       btnAnalyze.disabled = false;
+      if (btnTextEl) btnTextEl.textContent = '⬇️ Tải Video HD Ngay';
       setTimeout(() => {
         progressWrap.classList.add('hidden');
         progressBar.style.width = '0%';
-      }, 900);
+      }, 700);
     }
+  }
+
+  // Primary download button
+  btnAnalyze.addEventListener('click', () => {
+    runAnalyze({ autoDownload: true, silent: false });
   });
 
   // Filter Tabs
