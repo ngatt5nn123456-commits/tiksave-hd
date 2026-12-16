@@ -3,6 +3,7 @@
 
   const urlInput = document.getElementById('urlInput');
   const statusStrip = document.getElementById('statusStrip');
+  const btnPaste = document.getElementById('btnPaste');
   const btnClear = document.getElementById('btnClear');
   const btnSavePhotos = document.getElementById('btnSavePhotos');
   const btnText = btnSavePhotos.querySelector('.btn-text');
@@ -178,6 +179,29 @@
 
   urlInput.addEventListener('paste', handleInputChanged);
   urlInput.addEventListener('input', handleInputChanged);
+
+  // Paste button
+  if (btnPaste) {
+    btnPaste.addEventListener('click', async () => {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.readText) {
+          throw new Error('Trình duyệt không hỗ trợ đọc clipboard tự động');
+        }
+        const clipText = (await navigator.clipboard.readText()).trim();
+        if (!clipText) {
+          showToast('Bộ nhớ tạm (Clipboard) đang trống!');
+          urlInput.focus();
+          return;
+        }
+        urlInput.value = clipText;
+        handleInputChanged();
+        showToast('Đã dán link!');
+      } catch (_err) {
+        urlInput.focus();
+        showToast('Hãy cấp quyền Dán hoặc nhấn Ctrl+V vào ô nhập nhé!');
+      }
+    });
+  }
 
   // Clear button
   btnClear.addEventListener('click', () => {
