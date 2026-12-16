@@ -1,0 +1,678 @@
+const state = {
+  selectedCategoryId: "",
+  categories: [],
+  products: [],
+  kols: [],
+  currentDetail: null,
+};
+
+const fmtVND = (n) =>
+  new Intl.NumberFormat("vi-VN").format(Math.round(Number(n || 0))) + "₫";
+
+const fmtCompactVND = (n) => {
+  const val = Number(n || 0);
+  if (val >= 1e9) return (val / 1e9).toFixed(2) + " tỷ ₫";
+  if (val >= 1e6) return (val / 1e6).toFixed(1) + " tr ₫";
+  return fmtVND(val);
+};
+
+const fmtNum = (n) => new Intl.NumberFormat("vi-VN").format(Math.round(Number(n || 0)));
+
+const fmtCompactNum = (n) => {
+  const val = Number(n || 0);
+  if (val >= 1e6) return (val / 1e6).toFixed(2) + "M";
+  if (val >= 1e3) return (val / 1e3).toFixed(1) + "K";
+  return String(val);
+};
+
+const esc = (str) =>
+  String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+function showToast(msg) {
+  const box = document.getElementById("toastContainer");
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+async function apiGet(url) {
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Lỗi kết nối máy chủ");
+  return data;
+}
+
+async function apiPost(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Lỗi xử lý yêu cầu");
+  return data;
+}
+
+function renderSparklineSVG(values, color = "#ee4d2d") {
+  if (!values || values.length < 2) {
+    return `<span style="font-size:11px;color:#9ca3af">Mới theo dõi</span>`;
+  }
+  const w = 104;
+  const h = 30;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = Math.max(1, max - min);
+  const pts = values
+    .map((v, i) => {
+      const x = (i / (values.length - 1)) * (w - 4) + 2;
+      const y = h - 4 - ((v - min) / span) * (h - 8);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    <polyline fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
+  </svg>`;
+}
+
+function renderBarTrendSVG(series, valueKey = "revenue", secondKey = "sold") {
+  if (!series || !series.length) return "<p class='section-hint'>Chưa có dữ liệu lịch sử.</p>";
+  const w = 740;
+  const h = 210;
+  const padL = 56;
+  const padR = 16;
+  const padT = 18;
+  const padB = 32;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxVal = Math.max(1, ...series.map((d) => Number(d[valueKey] || 0)));
+  const barW = Math.max(6, plotW / series.length - 5);
+
+  let bars = "";
+  let labels = "";
+  series.forEach((d, idx) => {
+    const val = Number(d[valueKey] || 0);
+    const bh = (val / maxVal) * plotH;
+    const x = padL + idx * (plotW / series.length) + 2;
+    const y = padT + plotH - bh;
+    const dateLabel = (d.date || "").slice(5); // MM-DD
+    const secInfo = secondKey && d[secondKey] !== undefined ? ` | Bán: ${fmtNum(d[secondKey])}` : "";
+    bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(2, bh).toFixed(1)}" rx="3" fill="#ee4d2d" opacity="0.86">
+      <title>${d.date}: ${fmtVND(val)}${secInfo}</title>
+    </rect>`;
+    if (idx % 4 === 0 || idx === series.length - 1) {
+      labels += `<text x="${(x + barW / 2).toFixed(1)}" y="${h - 10}" font-size="10" fill="#6b7280" text-anchor="middle">${dateLabel}</text>`;
+    }
+  });
+
+  const gridLines = [0, 0.5, 1]
+    .map((ratio) => {
+      const y = padT + plotH * (1 - ratio);
+      const labelVal = fmtCompactVND(maxVal * ratio).replace(" ₫", "");
+      return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#e5e7eb" stroke-dasharray="3,3"/>
+              <text x="${padL - 6}" y="${y + 4}" font-size="10" fill="#6b7280" text-anchor="end">${labelVal}</text>`;
+    })
+    .join("");
+
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block">
+    ${gridLines}
+    ${bars}
+    ${labels}
+  </svg>`;
+}
+
+async function loadOverview() {
+  const data = await apiGet("/api/overview");
+  const k = data.kpis;
+  state.categories = data.categories || [];
+
+  document.getElementById("kpiRevenue").textContent = fmtCompactVND(k.total_revenue_30d);
+  document.getElementById("kpiSold").textContent = fmtNum(k.total_sold_30d) + " SP";
+  document.getElementById("kpiProducts").textContent = fmtNum(k.total_products);
+  document.getElementById("kpiAvgComm").textContent = k.avg_commission + "%";
+  document.getElementById("kpiKols").textContent = fmtNum(k.total_kols) + " KOL";
+  document.getElementById("kpiPromos").textContent = fmtNum(k.total_promotions);
+  document.getElementById("kpiViews").textContent = fmtCompactNum(k.total_kol_views);
+
+  renderCategoryPills();
+  populateCategorySelects();
+  renderCategoriesTab(data.market_trend_30d || []);
+}
+
+function renderCategoryPills() {
+  const bar = document.getElementById("categoryPills");
+  const totalCount = state.categories.reduce((acc, c) => acc + Number(c.product_count || 0), 0);
+
+  let html = `<button class="cat-pill ${state.selectedCategoryId === "" ? "active" : ""}" data-cat="">
+    🔥 Tất cả ngành hàng <span class="count">${totalCount}</span>
+  </button>`;
+
+  state.categories.forEach((c) => {
+    const active = String(state.selectedCategoryId) === String(c.id) ? "active" : "";
+    html += `<button class="cat-pill ${active}" data-cat="${c.id}">
+      ${esc(c.icon)} ${esc(c.name)} <span class="count">${c.product_count}</span>
+    </button>`;
+  });
+
+  bar.innerHTML = html;
+  bar.querySelectorAll(".cat-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.selectedCategoryId = btn.dataset.cat;
+      renderCategoryPills();
+      loadProducts();
+    });
+  });
+}
+
+function populateCategorySelects() {
+  const opts = state.categories
+    .map((c) => `<option value="${c.id}">${esc(c.icon)} ${esc(c.name)}</option>`)
+    .join("");
+  document.getElementById("mpCategory").innerHTML = opts;
+  document.getElementById("syncCategory").innerHTML = opts;
+}
+
+function renderCategoriesTab(marketTrend) {
+  document.getElementById("marketTrendChart").innerHTML = renderBarTrendSVG(marketTrend, "revenue", "sold");
+
+  const totalRev = Math.max(
+    1,
+    state.categories.reduce((acc, c) => acc + Number(c.revenue_30d || 0), 0)
+  );
+  const shareHtml = state.categories
+    .map((c) => {
+      const pct = ((Number(c.revenue_30d || 0) / totalRev) * 100).toFixed(1);
+      return `<div class="cat-share-item">
+        <div class="flex-between">
+          <strong>${esc(c.icon)} ${esc(c.name)}</strong>
+          <span class="text-orange" style="font-weight:800">${fmtCompactVND(c.revenue_30d)} (${pct}%)</span>
+        </div>
+        <div class="prod-meta" style="margin-top:4px">
+          <span>${c.product_count} sản phẩm</span> •
+          <span>Bán 30N: ${fmtNum(c.sold_30d)}</span> •
+          <span>🎥 ${c.kol_count} KOL tham gia</span>
+        </div>
+        <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${pct}%"></div></div>
+      </div>`;
+    })
+    .join("");
+  document.getElementById("categoryShareList").innerHTML = shareHtml;
+}
+
+async function loadProducts() {
+  const qs = new URLSearchParams();
+  if (state.selectedCategoryId) qs.set("category_id", state.selectedCategoryId);
+  const search = document.getElementById("filterSearch").value.trim();
+  const minP = document.getElementById("filterMinPrice").value.trim();
+  const maxP = document.getElementById("filterMaxPrice").value.trim();
+  const minK = document.getElementById("filterMinKols").value;
+  const sortBy = document.getElementById("filterSortBy").value;
+  const mallOnly = document.getElementById("filterMallOnly").checked;
+
+  if (search) qs.set("search", search);
+  if (minP) qs.set("min_price", minP);
+  if (maxP) qs.set("max_price", maxP);
+  if (minK) qs.set("min_kols", minK);
+  if (sortBy) qs.set("sort_by", sortBy);
+  if (mallOnly) qs.set("mall_only", "1");
+
+  const data = await apiGet("/api/products?" + qs.toString());
+  state.products = data.items || [];
+  document.getElementById("productCountLabel").textContent = state.products.length;
+
+  const tbody = document.getElementById("productTableBody");
+  if (!state.products.length) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:32px;color:#6b7280">Không tìm thấy sản phẩm phù hợp bộ lọc.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = state.products
+    .map((p, idx) => {
+      const rank = idx + 1;
+      const rankCls = rank <= 3 ? `rank-${rank}` : "";
+      const growthCls = p.growth_rate_7d >= 0 ? "growth-up" : "growth-down";
+      const growthSign = p.growth_rate_7d >= 0 ? "+" : "";
+      return `<tr data-itemid="${p.item_id}">
+        <td><span class="rank-num ${rankCls}">${rank}</span></td>
+        <td>
+          <div class="prod-title">${esc(p.name)}</div>
+          <div class="prod-meta">
+            ${p.is_mall ? '<span class="mall-tag">Mall</span>' : ""}
+            <span>${esc(p.category_icon)} ${esc(p.category_name)}</span> •
+            <span>🏪 ${esc(p.shop_name)}</span>
+          </div>
+        </td>
+        <td>
+          <div style="font-weight:700">${fmtVND(p.price)}</div>
+          <span class="comm-tag">HH ${p.commission_rate}%</span>
+        </td>
+        <td>
+          <div style="font-weight:700">${fmtNum(p.sold_30d)}</div>
+          <div style="font-size:11px;color:#6b7280">Tổng: ${fmtCompactNum(p.historical_sold)}</div>
+        </td>
+        <td>
+          <div style="font-weight:800;color:#ee4d2d">${fmtCompactVND(p.revenue_30d)}</div>
+          <div style="font-size:11px;color:#6b7280">7N: ${fmtCompactVND(p.revenue_7d)}</div>
+        </td>
+        <td>${renderSparklineSVG(p.sparkline_14d, p.growth_rate_7d >= 0 ? "#059669" : "#dc2626")}</td>
+        <td><span class="growth-badge ${growthCls}">${growthSign}${p.growth_rate_7d}%</span></td>
+        <td>
+          <div class="kol-pill">🎥 ${p.kol_count} KOL</div>
+          <div style="font-size:11px;color:#6b7280;margin-top:2px">${fmtCompactNum(p.kol_views)} views</div>
+        </td>
+        <td class="row-actions">
+          <div style="display:flex;gap:6px">
+            <a href="${esc(p.product_url)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm stop-prop" title="Mở sản phẩm trên Shopee">Shopee ↗</a>
+            <button class="btn btn-primary btn-sm">Chi tiết</button>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  tbody.querySelectorAll("tr[data-itemid]").forEach((tr) => {
+    tr.addEventListener("click", (e) => {
+      if (e.target.closest(".stop-prop")) return;
+      openProductDrawer(Number(tr.dataset.itemid));
+    });
+  });
+}
+
+async function openProductDrawer(itemId) {
+  const detail = await apiGet(`/api/products/${itemId}`);
+  state.currentDetail = detail;
+
+  document.getElementById("drawerCategory").textContent = `${detail.category_icon} ${detail.category_name}`;
+  document.getElementById("drawerTitle").textContent = detail.name;
+  document.getElementById("drawerShopMeta").innerHTML = `
+    ${detail.is_mall ? '<span class="mall-tag">Shopee Mall</span> ' : ""}
+    <strong>${esc(detail.shop_name)}</strong> (${esc(detail.shop_location)}) • ⭐ ${detail.rating} (${fmtNum(detail.review_count)} đánh giá) • Mã SP: <code>${detail.item_id}</code>
+  `;
+
+  document.getElementById("drawerProductUrl").href = detail.product_url;
+  document.getElementById("drawerAffiliateUrl").href = detail.affiliate_url || detail.product_url;
+
+  document.getElementById("dPrice").textContent = fmtVND(detail.price);
+  document.getElementById("dComm").textContent = `Hoa hồng Affiliate: ${detail.commission_rate}%`;
+  document.getElementById("dRev30").textContent = fmtCompactVND(detail.revenue_30d);
+  document.getElementById("dRev7").textContent = `7 ngày: ${fmtCompactVND(detail.revenue_7d)}`;
+  document.getElementById("dSold30").textContent = fmtNum(detail.sold_30d) + " SP";
+  document.getElementById("dHistSold").textContent = `Lũy kế toàn sàn: ${fmtNum(detail.historical_sold)}`;
+  document.getElementById("dKolCount").textContent = `${detail.kol_count} KOL`;
+  const gSign = detail.growth_rate_7d >= 0 ? "+" : "";
+  document.getElementById("dGrowth").textContent = `Tăng trưởng 7N: ${gSign}${detail.growth_rate_7d}%`;
+
+  document.getElementById("drawerChart").innerHTML = renderBarTrendSVG(
+    detail.snapshots_30d,
+    "daily_revenue",
+    "daily_sold"
+  );
+
+  // KOL promotions list
+  document.getElementById("drawerKolBadgeCount").textContent = detail.kol_count;
+  const kolBox = document.getElementById("drawerKolList");
+  if (!detail.kol_promotions.length) {
+    kolBox.innerHTML = `<p class="section-hint">Chưa ghi nhận bài đăng KOL nào gắn link sản phẩm này. Bấm "+ Gắn thêm bài KOL" để quét link mới.</p>`;
+  } else {
+    kolBox.innerHTML = detail.kol_promotions
+      .map(
+        (kp) => `<div class="kol-promo-card">
+          <div class="kol-left">
+            <div class="kol-avatar" style="background:${esc(kp.avatar_color)}">${esc(kp.kol_name.charAt(0))}</div>
+            <div>
+              <div style="font-weight:700">
+                ${esc(kp.kol_name)} <span style="color:#6b7280;font-weight:500">${esc(kp.handle)}</span>
+                <span class="platform-tag">${esc(kp.platform)}</span>
+              </div>
+              <div style="font-size:13px;margin:2px 0">${esc(kp.content_title)}</div>
+              <div style="font-size:11px;color:#6b7280">
+                Ngày đăng: ${esc(kp.published_at)} • 👁️ ${fmtCompactNum(kp.views)} views • 🖱️ ~${fmtNum(kp.estimated_clicks)} clicks link Shopee
+              </div>
+            </div>
+          </div>
+          <a href="${esc(kp.content_url)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Xem bài đăng ↗</a>
+        </div>`
+      )
+      .join("");
+  }
+
+  // Similar products grid
+  const simGrid = document.getElementById("drawerSimilarGrid");
+  if (!detail.similar_products.length) {
+    simGrid.innerHTML = `<p class="section-hint">Chưa có sản phẩm tương tự đủ ngưỡng tương đồng trong hệ thống.</p>`;
+  } else {
+    simGrid.innerHTML = detail.similar_products
+      .map(
+        (sp) => `<div class="sim-card">
+          <div>
+            <div class="sim-top">
+              <span class="sim-score">⚡ ${sp.similarity_pct}% tương đồng</span>
+              <span style="font-size:11px;color:#6b7280">🎥 ${sp.kol_count} KOL</span>
+            </div>
+            <div class="sim-name">${esc(sp.name)}</div>
+            <div style="font-weight:800;color:#ee4d2d;margin-bottom:4px">
+              ${fmtVND(sp.price)}
+              <span style="font-size:11px;font-weight:600;color:#6b7280">(${sp.price_diff_pct >= 0 ? "+" : ""}${sp.price_diff_pct}%)</span>
+            </div>
+            <div style="font-size:12px;color:#374151;margin-bottom:6px">
+              DT 30N: <strong>${fmtCompactVND(sp.revenue_30d)}</strong> • Bán: ${fmtNum(sp.sold_30d)}
+            </div>
+            <div class="sim-reasons">
+              ${(sp.match_reasons || []).map((r) => `<span class="reason-chip">${esc(r)}</span>`).join("")}
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:6px">
+            <button class="btn btn-secondary btn-sm" style="flex:1" onclick="openProductDrawer(${sp.item_id})">So sánh chi tiết</button>
+            <a href="${esc(sp.product_url)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Link SP ↗</a>
+          </div>
+        </div>`
+      )
+      .join("");
+  }
+
+  document.getElementById("drawerBackdrop").classList.remove("hidden");
+  document.getElementById("productDrawer").classList.remove("hidden");
+}
+
+function closeDrawer() {
+  document.getElementById("drawerBackdrop").classList.add("hidden");
+  document.getElementById("productDrawer").classList.add("hidden");
+}
+
+async function loadKols() {
+  const data = await apiGet("/api/kols");
+  state.kols = data.items || [];
+
+  const opts = state.kols
+    .map((k) => `<option value="${k.id}">${esc(k.name)} (${esc(k.handle)} - ${esc(k.platform)})</option>`)
+    .join("");
+  document.getElementById("scanKolSelect").innerHTML = opts;
+  document.getElementById("ytKolSelect").innerHTML = opts;
+
+  const tbody = document.getElementById("kolTableBody");
+  tbody.innerHTML = state.kols
+    .map(
+      (k, i) => `<tr>
+        <td><span class="rank-num ${i < 3 ? "rank-" + (i + 1) : ""}">${i + 1}</span></td>
+        <td>
+          <div style="display:flex;align-items:center;gap:10px">
+            <div class="kol-avatar" style="background:${esc(k.avatar_color)}">${esc(k.name.charAt(0))}</div>
+            <div>
+              <div style="font-weight:700">${esc(k.name)}</div>
+              <div style="font-size:12px;color:#6b7280">${esc(k.handle)}</div>
+            </div>
+          </div>
+        </td>
+        <td><span class="platform-tag">${esc(k.platform)}</span></td>
+        <td><strong>${fmtCompactNum(k.followers)}</strong></td>
+        <td>${esc(k.category_focus)}</td>
+        <td><span class="kol-pill">${k.product_count} sản phẩm</span></td>
+        <td><strong>${fmtCompactNum(k.total_views)}</strong></td>
+        <td>${fmtNum(k.total_clicks)}</td>
+        <td>
+          ${k.channel_url ? `<a href="${esc(k.channel_url)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Mở kênh ↗</a>` : "--"}
+        </td>
+      </tr>`
+    )
+    .join("");
+}
+
+async function loadSettings() {
+  const s = await apiGet("/api/settings");
+  document.getElementById("setShopeeAppId").value = s.shopee_app_id || "";
+  document.getElementById("setShopeeSecret").value = s.shopee_app_secret || "";
+  document.getElementById("setYoutubeKey").value = s.youtube_api_key || "";
+  document.getElementById("setGeminiKey").value = s.gemini_api_key || "";
+}
+
+function openModal(id) {
+  document.getElementById(id).classList.remove("hidden");
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.add("hidden");
+}
+
+function showResultBox(boxId, message, isError = false) {
+  const box = document.getElementById(boxId);
+  box.textContent = message;
+  box.classList.toggle("error", isError);
+  box.classList.remove("hidden");
+}
+
+function bindEvents() {
+  // Top navigation tabs
+  document.querySelectorAll(".nav-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    });
+  });
+
+  // Subtabs inside modals
+  document.querySelectorAll(".modal-card").forEach((modal) => {
+    modal.querySelectorAll(".sub-tab").forEach((st) => {
+      st.addEventListener("click", () => {
+        modal.querySelectorAll(".sub-tab").forEach((b) => b.classList.remove("active"));
+        modal.querySelectorAll(".subtab-content").forEach((c) => c.classList.remove("active"));
+        st.classList.add("active");
+        const map = {
+          "scan-post": "formScanPost",
+          "scan-yt": "formScanYoutube",
+          "new-kol": "formNewKol",
+          "manual-prod": "formManualProduct",
+          "api-sync": "formShopeeSync",
+        };
+        document.getElementById(map[st.dataset.subtab]).classList.add("active");
+      });
+    });
+  });
+
+  // Close modal buttons
+  document.querySelectorAll("[data-close]").forEach((btn) => {
+    btn.addEventListener("click", () => closeModal(btn.dataset.close));
+  });
+
+  // Filters
+  let debounceTimer;
+  const triggerFilter = () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(loadProducts, 200);
+  };
+  ["filterSearch", "filterMinPrice", "filterMaxPrice"].forEach((id) =>
+    document.getElementById(id).addEventListener("input", triggerFilter)
+  );
+  ["filterMinKols", "filterSortBy", "filterMallOnly"].forEach((id) =>
+    document.getElementById(id).addEventListener("change", loadProducts)
+  );
+
+  document.getElementById("btnResetFilters").addEventListener("click", () => {
+    state.selectedCategoryId = "";
+    document.getElementById("filterSearch").value = "";
+    document.getElementById("filterMinPrice").value = "";
+    document.getElementById("filterMaxPrice").value = "";
+    document.getElementById("filterMinKols").value = "";
+    document.getElementById("filterSortBy").value = "revenue_30d";
+    document.getElementById("filterMallOnly").checked = false;
+    renderCategoryPills();
+    loadProducts();
+  });
+
+  // Drawer controls
+  document.getElementById("btnCloseDrawer").addEventListener("click", closeDrawer);
+  document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
+  document.getElementById("btnCopyProductLink").addEventListener("click", async () => {
+    if (!state.currentDetail) return;
+    await navigator.clipboard.writeText(state.currentDetail.product_url);
+    showToast("Đã copy link sản phẩm Shopee!");
+  });
+
+  document.getElementById("btnScanForThisProduct").addEventListener("click", () => {
+    if (state.currentDetail) {
+      document.getElementById("scanText").value =
+        `Link mua chính hãng trên Shopee: ${state.currentDetail.product_url}`;
+    }
+    openModal("modalKolScanner");
+  });
+
+  // Topbar action buttons
+  document.getElementById("btnOpenKolScanner").addEventListener("click", () => openModal("modalKolScanner"));
+  document.getElementById("btnAddKolDirect").addEventListener("click", () => {
+    openModal("modalKolScanner");
+    document.querySelector('[data-subtab="new-kol"]').click();
+  });
+  document.getElementById("btnOpenAddProduct").addEventListener("click", () => openModal("modalAddProduct"));
+  document.getElementById("btnOpenSettings").addEventListener("click", async () => {
+    await loadSettings();
+    openModal("modalSettings");
+  });
+
+  document.getElementById("btnExportExcel").addEventListener("click", () => {
+    const qs = new URLSearchParams();
+    if (state.selectedCategoryId) qs.set("category_id", state.selectedCategoryId);
+    const s = document.getElementById("filterSearch").value.trim();
+    if (s) qs.set("search", s);
+    window.location.href = "/api/export/excel?" + qs.toString();
+    showToast("Đang tải báo cáo Excel (.xlsx)...");
+  });
+
+  // Form: Scan KOL Post Text
+  document.getElementById("formScanPost").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiPost("/api/kols/scan-text", {
+        kol_id: Number(document.getElementById("scanKolSelect").value),
+        content_title: document.getElementById("scanTitle").value,
+        content_url: document.getElementById("scanContentUrl").value,
+        views: Number(document.getElementById("scanViews").value || 0),
+        description_text: document.getElementById("scanText").value,
+      });
+      showResultBox(
+        "kolScanResultBox",
+        `Đã phát hiện ${res.total_links_found} link Shopee, khớp thành công ${res.matched_count} sản phẩm vào hồ sơ KOL!`
+      );
+      await Promise.all([loadOverview(), loadProducts(), loadKols()]);
+      if (state.currentDetail) openProductDrawer(state.currentDetail.item_id);
+    } catch (err) {
+      showResultBox("kolScanResultBox", err.message, true);
+    }
+  });
+
+  // Form: Scan YouTube Channel
+  document.getElementById("formScanYoutube").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiPost("/api/kols/scan-youtube", {
+        kol_id: Number(document.getElementById("ytKolSelect").value),
+        youtube_channel_id: document.getElementById("ytChannelId").value,
+        max_videos: Number(document.getElementById("ytMaxVideos").value || 10),
+      });
+      showResultBox(
+        "kolScanResultBox",
+        `Đã quét ${res.videos_scanned} video YouTube, tự động gắn ${res.matched_count} lượt quảng bá sản phẩm Shopee!`
+      );
+      await Promise.all([loadOverview(), loadProducts(), loadKols()]);
+    } catch (err) {
+      showResultBox("kolScanResultBox", err.message, true);
+    }
+  });
+
+  // Form: New KOL
+  document.getElementById("formNewKol").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiPost("/api/kols", {
+        name: document.getElementById("newKolName").value,
+        handle: document.getElementById("newKolHandle").value,
+        platform: document.getElementById("newKolPlatform").value,
+        followers: Number(document.getElementById("newKolFollowers").value || 0),
+        category_focus: document.getElementById("newKolFocus").value,
+        channel_url: document.getElementById("newKolUrl").value,
+      });
+      showResultBox("kolScanResultBox", `Đã lưu hồ sơ KOL ${res.kol.name} (${res.kol.handle})!`);
+      e.target.reset();
+      await Promise.all([loadOverview(), loadKols()]);
+    } catch (err) {
+      showResultBox("kolScanResultBox", err.message, true);
+    }
+  });
+
+  // Form: Manual Product
+  document.getElementById("formManualProduct").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiPost("/api/products/manual", {
+        product_url: document.getElementById("mpUrl").value,
+        name: document.getElementById("mpName").value,
+        category_id: Number(document.getElementById("mpCategory").value),
+        shop_name: document.getElementById("mpShopName").value,
+        price: Number(document.getElementById("mpPrice").value),
+        historical_sold: Number(document.getElementById("mpSold").value),
+        commission_rate: Number(document.getElementById("mpComm").value),
+        tags: document.getElementById("mpTags").value,
+      });
+      showResultBox("prodSyncResultBox", `Đã lưu sản phẩm #${res.item_id} và cập nhật Snapshot doanh số!`);
+      e.target.reset();
+      await Promise.all([loadOverview(), loadProducts()]);
+    } catch (err) {
+      showResultBox("prodSyncResultBox", err.message, true);
+    }
+  });
+
+  // Form: Shopee Affiliate Sync
+  document.getElementById("formShopeeSync").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiPost("/api/sync/shopee", {
+        keyword: document.getElementById("syncKeyword").value,
+        category_id: Number(document.getElementById("syncCategory").value),
+        limit: Number(document.getElementById("syncLimit").value || 20),
+      });
+      showResultBox("prodSyncResultBox", `Đồng bộ thành công ${res.synced_count} sản phẩm từ Shopee Affiliate API!`);
+      await Promise.all([loadOverview(), loadProducts()]);
+    } catch (err) {
+      showResultBox("prodSyncResultBox", err.message, true);
+    }
+  });
+
+  // Form: API Settings
+  document.getElementById("formSettings").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await apiPost("/api/settings", {
+        shopee_app_id: document.getElementById("setShopeeAppId").value,
+        shopee_app_secret: document.getElementById("setShopeeSecret").value,
+        youtube_api_key: document.getElementById("setYoutubeKey").value,
+        gemini_api_key: document.getElementById("setGeminiKey").value,
+      });
+      showResultBox("settingsResultBox", "Đã lưu cấu hình API thành công!");
+      await loadSettings();
+    } catch (err) {
+      showResultBox("settingsResultBox", err.message, true);
+    }
+  });
+
+  document.getElementById("btnRunGeminiEmbed").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/ai/embed", {});
+      showResultBox("settingsResultBox", `Đã sinh Vector AI (gemini-embedding-001) cho ${res.embedded_products} sản phẩm!`);
+    } catch (err) {
+      showResultBox("settingsResultBox", err.message, true);
+    }
+  });
+}
+
+async function init() {
+  bindEvents();
+  await Promise.all([loadOverview(), loadProducts(), loadKols()]);
+}
+
+window.openProductDrawer = openProductDrawer;
+init();

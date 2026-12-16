@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KaloShopee — Phân Tích Sản Phẩm, Doanh Số & KOL Shopee</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Top Navigation Bar -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-logo">KS</div>
+      <div>
+        <div class="brand-title">KaloShopee <span class="badge-beta">Analytics</span></div>
+        <div class="brand-sub">Thống kê Ngành hàng • Doanh số 30 ngày • Gợi ý AI • KOL Quảng bá</div>
+      </div>
+    </div>
+
+    <nav class="topbar-tabs">
+      <button class="nav-tab active" data-tab="products">📊 Bảng Xếp Hạng Sản Phẩm</button>
+      <button class="nav-tab" data-tab="categories">🗂️ Phân Tích Ngành Hàng</button>
+      <button class="nav-tab" data-tab="kols">🎥 Danh Sách KOL / KOC</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button class="btn btn-outline" id="btnOpenKolScanner">🔗 Quét Link KOL</button>
+      <button class="btn btn-outline" id="btnOpenAddProduct">➕ Thêm / Đồng Bộ SP</button>
+      <button class="btn btn-outline" id="btnOpenSettings">⚙️ Cấu Hình API</button>
+      <button class="btn btn-primary" id="btnExportExcel">📥 Xuất Excel (.xlsx)</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Market KPI Summary Cards -->
+    <section class="kpi-grid" id="kpiGrid">
+      <div class="kpi-card">
+        <div class="kpi-label">Doanh Thu Ước Tính (30 Ngày)</div>
+        <div class="kpi-value text-orange" id="kpiRevenue">--</div>
+        <div class="kpi-foot">Tổng hợp từ Snapshot biến động mỗi ngày</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Sản Lượng Bán (30 Ngày)</div>
+        <div class="kpi-value" id="kpiSold">--</div>
+        <div class="kpi-foot">Đơn vị sản phẩm bán ra trong 30 ngày</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Sản Phẩm Đang Theo Dõi</div>
+        <div class="kpi-value" id="kpiProducts">--</div>
+        <div class="kpi-foot">Hoa hồng Affiliate TB: <strong id="kpiAvgComm">--%</strong></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">KOL / KOC Quảng Bá</div>
+        <div class="kpi-value text-blue" id="kpiKols">--</div>
+        <div class="kpi-foot"><span id="kpiPromos">--</span> nội dung • <span id="kpiViews">--</span> lượt xem</div>
+      </div>
+    </section>
+
+    <!-- TAB 1: PRODUCTS RANKING -->
+    <section id="tab-products" class="tab-panel active">
+      <!-- Category Pills -->
+      <div class="category-bar" id="categoryPills"></div>
+
+      <!-- Filter & Sort Controls -->
+      <div class="filter-bar">
+        <div class="filter-group search-box">
+          <input type="text" id="filterSearch" placeholder="Tìm tên sản phẩm, đặc tính (kem chống nắng, tai nghe...), tên shop..." />
+        </div>
+        <div class="filter-group">
+          <label>Khoảng giá (VNĐ)</label>
+          <div class="inline-inputs">
+            <input type="number" id="filterMinPrice" placeholder="Từ" min="0" step="10000" />
+            <span>-</span>
+            <input type="number" id="filterMaxPrice" placeholder="Đến" min="0" step="10000" />
+          </div>
+        </div>
+        <div class="filter-group">
+          <label>Số KOL tối thiểu</label>
+          <select id="filterMinKols">
+            <option value="">Tất cả</option>
+            <option value="1">≥ 1 KOL</option>
+            <option value="2">≥ 2 KOL</option>
+            <option value="3">≥ 3 KOL</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>Sắp xếp theo</label>
+          <select id="filterSortBy">
+            <option value="revenue_30d">Doanh thu 30 ngày (Cao → Thấp)</option>
+            <option value="sold_30d">Lượt bán 30 ngày (Cao → Thấp)</option>
+            <option value="growth_rate_7d">Tăng trưởng 7 ngày (%)</option>
+            <option value="kol_count">Số lượng KOL quảng bá</option>
+            <option value="commission_rate">Hoa hồng Affiliate (%)</option>
+            <option value="price">Giá bán</option>
+          </select>
+        </div>
+        <label class="checkbox-pill">
+          <input type="checkbox" id="filterMallOnly" />
+          <span>Shopee Mall</span>
+        </label>
+        <button class="btn btn-secondary" id="btnResetFilters">Đặt lại</button>
+      </div>
+
+      <!-- Product Ranking Table -->
+      <div class="card table-card">
+        <div class="table-header-info">
+          <div>Hiển thị <strong id="productCountLabel">0</strong> sản phẩm (Bấm vào dòng bất kỳ để xem <strong>Biểu đồ 30 ngày, Sản phẩm tương tự & Danh sách KOL</strong>)</div>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:52px">#</th>
+                <th style="min-width:300px">Sản Phẩm & Ngành Hàng</th>
+                <th>Giá Bán / Hoa Hồng</th>
+                <th>Lượt Bán 30N</th>
+                <th>Doanh Thu 30N</th>
+                <th>Xu Hướng 14N</th>
+                <th>Tăng Trưởng 7N</th>
+                <th>KOL Quảng Bá</th>
+                <th style="width:155px">Link & Chi Tiết</th>
+              </tr>
+            </thead>
+            <tbody id="productTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CATEGORY BREAKDOWN -->
+    <section id="tab-categories" class="tab-panel">
+      <div class="grid-2col">
+        <div class="card">
+          <h3 class="section-title">📈 Xu Hướng Tổng Doanh Thu Toàn Sàn (30 Ngày Qua)</h3>
+          <div id="marketTrendChart" class="chart-box"></div>
+        </div>
+        <div class="card">
+          <h3 class="section-title">🏆 Tỷ Trọng Doanh Thu Theo Ngành Hàng</h3>
+          <div id="categoryShareList" class="category-share-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: KOL DIRECTORY -->
+    <section id="tab-kols" class="tab-panel">
+      <div class="card table-card">
+        <div class="table-header-info flex-between">
+          <div><strong>Bảng Xếp Hạng KOL / KOC Đang Gắn Link Shopee</strong> — Theo dõi hiệu quả nội dung ngoại sàn & nội sàn</div>
+          <button class="btn btn-primary btn-sm" id="btnAddKolDirect">+ Thêm Kênh KOL Mới</button>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>KOL / KOC</th>
+                <th>Nền Tảng</th>
+                <th>Followers</th>
+                <th>Ngành Hàng Thế Mạnh</th>
+                <th>Số SP Quảng Bá</th>
+                <th>Tổng Lượt Xem</th>
+                <th>Click Link Ước Tính</th>
+                <th>Kênh</th>
+              </tr>
+            </thead>
+            <tbody id="kolTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- PRODUCT DETAIL SLIDE-OVER DRAWER (Kalodata Style) -->
+  <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
+  <aside class="detail-drawer hidden" id="productDrawer">
+    <div class="drawer-header">
+      <div>
+        <span class="cat-badge" id="drawerCategory">Ngành hàng</span>
+        <h2 id="drawerTitle">Tên sản phẩm</h2>
+        <div class="drawer-shop-meta" id="drawerShopMeta"></div>
+      </div>
+      <button class="btn-close" id="btnCloseDrawer" title="Đóng">✕</button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- Quick Links Bar -->
+      <div class="link-action-bar">
+        <a id="drawerProductUrl" href="#" target="_blank" rel="noopener" class="btn btn-primary">🛒 Mở Trang Sản Phẩm Shopee ↗</a>
+        <a id="drawerAffiliateUrl" href="#" target="_blank" rel="noopener" class="btn btn-outline">🔗 Mở Link Affiliate</a>
+        <button id="btnCopyProductLink" class="btn btn-secondary">📋 Copy Link SP</button>
+      </div>
+
+      <!-- Product Mini KPIs -->
+      <div class="drawer-kpis">
+        <div class="mini-kpi">
+          <span>Giá bán hiện tại</span>
+          <strong id="dPrice" class="text-orange">--</strong>
+          <small id="dComm">Hoa hồng: --%</small>
+        </div>
+        <div class="mini-kpi">
+          <span>Doanh thu 30 ngày</span>
+          <strong id="dRev30">--</strong>
+          <small id="dRev7">7 ngày: --</small>
+        </div>
+        <div class="mini-kpi">
+          <span>Lượt bán 30 ngày</span>
+          <strong id="dSold30">--</strong>
+          <small id="dHistSold">Lũy kế: --</small>
+        </div>
+        <div class="mini-kpi">
+          <span>KOL Quảng bá</span>
+          <strong id="dKolCount" class="text-blue">--</strong>
+          <small id="dGrowth">Tăng trưởng 7N: --</small>
+        </div>
+      </div>
+
+      <!-- 30-Day Revenue & Sales Chart -->
+      <div class="drawer-section">
+        <h3>📊 Biểu Đồ Doanh Thu & Sản Lượng Bán Từng Ngày (30 Ngày)</h3>
+        <div id="drawerChart" class="chart-box"></div>
+      </div>
+
+      <!-- KOLs Promoting This Product -->
+      <div class="drawer-section">
+        <div class="flex-between">
+          <h3>🎥 Danh Sách KOL Đang Quảng Bá Sản Phẩm Này (<span id="drawerKolBadgeCount">0</span>)</h3>
+          <button class="btn btn-outline btn-sm" id="btnScanForThisProduct">+ Gắn thêm bài KOL</button>
+        </div>
+        <div id="drawerKolList" class="kol-promo-list"></div>
+      </div>
+
+      <!-- AI Similar Products Recommendations -->
+      <div class="drawer-section">
+        <h3>🤖 Gợi Ý Sản Phẩm Tương Tự & Đối Thủ Cùng Phân Khúc</h3>
+        <p class="section-hint">So khớp tự động dựa trên ngữ nghĩa sản phẩm, đặc tính ngành hàng và phân khúc giá trên Shopee:</p>
+        <div id="drawerSimilarGrid" class="similar-grid"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MODAL 1: SCAN KOL LINKS & ADD KOL -->
+  <div class="modal-overlay hidden" id="modalKolScanner">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>🔗 Quét Link Shopee Từ Bài Đăng / Kênh KOL</h3>
+        <button class="btn-close" data-close="modalKolScanner">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="sub-tabs">
+          <button class="sub-tab active" data-subtab="scan-post">Dán Nội Dung Bài Đăng / Mô Tả Video</button>
+          <button class="sub-tab" data-subtab="scan-yt">Quét Tự Động YouTube API</button>
+          <button class="sub-tab" data-subtab="new-kol">Thêm Hồ Sơ KOL Mới</button>
+        </div>
+
+        <!-- Subtab 1: Paste Post Description -->
+        <form id="formScanPost" class="subtab-content active">
+          <div class="form-row">
+            <label>Chọn KOL / KOC thực hiện quảng bá</label>
+            <select id="scanKolSelect" required></select>
+          </div>
+          <div class="form-row">
+            <label>Tiêu đề Video / Bài Review</label>
+            <input type="text" id="scanTitle" placeholder="VD: Top 5 kem chống nắng kiềm dầu đáng mua nhất" required />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label>Link Video / Bài đăng nguồn</label>
+              <input type="url" id="scanContentUrl" placeholder="https://www.youtube.com/watch?v=..." />
+            </div>
+            <div class="form-row">
+              <label>Lượt xem hiện tại (Views)</label>
+              <input type="number" id="scanViews" value="150000" min="0" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label>Nội dung mô tả / Bình luận ghim chứa link Shopee (Hỗ trợ nhiều link cùng lúc)</label>
+            <textarea id="scanText" rows="4" placeholder="Dán phần mô tả có chứa link https://shopee.vn/product/200101/310001 hoặc https://shopee.vn/Ten-SP-i.200101.310001 hoặc https://s.shopee.vn/..." required></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary full-width">🔍 Phân Tích Link & Cập Nhật Thống Kê KOL</button>
+        </form>
+
+        <!-- Subtab 2: YouTube Data API Channel Scan -->
+        <form id="formScanYoutube" class="subtab-content">
+          <p class="section-hint">Yêu cầu đã nhập <strong>YouTube Data API Key</strong> trong phần Cấu hình API. Hệ thống sẽ quét các video mới nhất của kênh để tìm link Shopee Affiliate trong phần mô tả.</p>
+          <div class="form-row">
+            <label>Chọn KOL trong danh sách</label>
+            <select id="ytKolSelect" required></select>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label>YouTube Channel ID (Bắt đầu bằng UC...)</label>
+              <input type="text" id="ytChannelId" placeholder="UCxxxxxxxxxxxxxxxxxxxxxx" required />
+            </div>
+            <div class="form-row">
+              <label>Số video gần nhất cần quét</label>
+              <input type="number" id="ytMaxVideos" value="10" min="1" max="25" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary full-width">📡 Quét Kênh YouTube Ngay</button>
+        </form>
+
+        <!-- Subtab 3: Create New KOL -->
+        <form id="formNewKol" class="subtab-content">
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label>Tên KOL / KOC</label>
+              <input type="text" id="newKolName" placeholder="VD: Giang Ơi" required />
+            </div>
+            <div class="form-row">
+              <label>Handle (@username)</label>
+              <input type="text" id="newKolHandle" placeholder="@giangoi" required />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label>Nền tảng chính</label>
+              <select id="newKolPlatform">
+                <option value="YouTube">YouTube</option>
+                <option value="TikTok">TikTok</option>
+                <option value="Facebook">Facebook</option>
+                <option value="Instagram">Instagram</option>
+                <option value="Threads">Threads</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Số lượng Followers</label>
+              <input type="number" id="newKolFollowers" value="250000" min="0" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label>Ngành hàng thế mạnh</label>
+            <input type="text" id="newKolFocus" placeholder="VD: Sắc Đẹp & Đời Sống" />
+          </div>
+          <div class="form-row">
+            <label>Link kênh chính thức</label>
+            <input type="url" id="newKolUrl" placeholder="https://www.youtube.com/@..." />
+          </div>
+          <button type="submit" class="btn btn-primary full-width">✅ Lưu Hồ Sơ KOL</button>
+        </form>
+
+        <div id="kolScanResultBox" class="result-alert hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: ADD PRODUCT / SYNC SHOPEE AFFILIATE API -->
+  <div class="modal-overlay hidden" id="modalAddProduct">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>➕ Thêm Sản Phẩm Hoặc Đồng Bộ Shopee Affiliate API</h3>
+        <button class="btn-close" data-close="modalAddProduct">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="sub-tabs">
+          <button class="sub-tab active" data-subtab="manual-prod">Thêm Sản Phẩm Qua Link Shopee</button>
+          <button class="sub-tab" data-subtab="api-sync">Đồng Bộ Tự Động Từ Shopee Affiliate API</button>
+        </div>
+
+        <form id="formManualProduct" class="subtab-content active">
+          <div class="form-row">
+            <label>Link Sản Phẩm Shopee (Tự động tách Shop ID & Item ID từ URL)</label>
+            <input type="url" id="mpUrl" placeholder="https://shopee.vn/Ten-San-Pham-i.200101.399999 hoặc https://shopee.vn/product/200101/399999" required />
+          </div>
+          <div class="form-row">
+            <label>Tên Sản Phẩm</label>
+            <input type="text" id="mpName" placeholder="Nhập tên đầy đủ của sản phẩm..." required />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label>Ngành Hàng</label>
+              <select id="mpCategory" required></select>
+            </div>
+            <div class="form-row">
+              <label>Tên Shop</label>
+              <input type="text" id="mpShopName" placeholder="VD: Unilever Vietnam Mall" />
+            </div>
+          </div>
+          <div class="form-grid-3">
+            <div class="form-row">
+              <label>Giá bán (VNĐ)</label>
+              <input type="number" id="mpPrice" value="259000" min="1000" step="1000" required />
+            </div>
+            <div class="form-row">
+              <label>Tổng lượt đã bán</label>
+              <input type="number" id="mpSold" value="15000" min="0" required />
+            </div>
+            <div class="form-row">
+              <label>Hoa hồng Affiliate (%)</label>
+              <input type="number" id="mpComm" value="10.5" min="0" max="50" step="0.5" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label>Từ khóa đặc tính (cách nhau dấu phẩy để AI gợi ý sản phẩm tương tự chuẩn xác)</label>
+            <input type="text" id="mpTags" placeholder="VD: kem chống nắng, kiềm dầu, spf50, da nhạy cảm" />
+          </div>
+          <button type="submit" class="btn btn-primary full-width">💾 Lưu Sản Phẩm & Ghi Nhận Snapshot</button>
+        </form>
+
+        <form id="formShopeeSync" class="subtab-content">
+          <p class="section-hint">Sử dụng kết nối chính thống <code>open-api.affiliate.shopee.vn/graphql</code> (Yêu cầu đã lưu Shopee Affiliate <strong>AppId</strong> và <strong>Secret</strong> trong Cấu hình API).</p>
+          <div class="form-row">
+            <label>Từ khóa sản phẩm / Ngành hàng muốn lấy từ Shopee</label>
+            <input type="text" id="syncKeyword" placeholder="VD: kem chống nắng kiềm dầu" required />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label>Lưu vào nhóm Ngành hàng</label>
+              <select id="syncCategory"></select>
+            </div>
+            <div class="form-row">
+              <label>Số lượng sản phẩm lấy về (Tối đa 50)</label>
+              <input type="number" id="syncLimit" value="20" min="1" max="50" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary full-width">⚡ Đồng Bộ Ngay Từ Shopee Affiliate API</button>
+        </form>
+
+        <div id="prodSyncResultBox" class="result-alert hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: API SETTINGS -->
+  <div class="modal-overlay hidden" id="modalSettings">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>⚙️ Cấu Hình Kết Nối API Chính Thống</h3>
+        <button class="btn-close" data-close="modalSettings">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="formSettings">
+          <div class="settings-block">
+            <h4>1. Shopee Affiliate Open API (Lấy SP, Giá, Lượt bán & Link Affiliate)</h4>
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label>Shopee App ID</label>
+                <input type="text" id="setShopeeAppId" placeholder="Nhập AppId..." />
+              </div>
+              <div class="form-row">
+                <label>Shopee App Secret</label>
+                <input type="password" id="setShopeeSecret" placeholder="Nhập Secret..." />
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-block">
+            <h4>2. YouTube Data API v3 (Tự động quét mô tả video KOL tìm link Shopee)</h4>
+            <div class="form-row">
+              <label>YouTube API Key</label>
+              <input type="password" id="setYoutubeKey" placeholder="AIzaSy..." />
+            </div>
+          </div>
+
+          <div class="settings-block">
+            <h4>3. Gemini Embedding AI (Tăng cường Vector Search cho Sản phẩm tương tự)</h4>
+            <div class="form-row">
+              <label>Gemini API Key (Mặc định hệ thống đã có sẵn TF-IDF tiếng Việt chạy offline)</label>
+              <div class="inline-inputs">
+                <input type="password" id="setGeminiKey" placeholder="AIzaSy..." />
+                <button type="button" class="btn btn-outline" id="btnRunGeminiEmbed">Tạo Vector AI</button>
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary full-width">💾 Lưu Cấu Hình API</button>
+        </form>
+        <div id="settingsResultBox" class="result-alert hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

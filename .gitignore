@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*$py.class
+data/
+.vercel/
+.env
+*.db
+*.sqlite3
