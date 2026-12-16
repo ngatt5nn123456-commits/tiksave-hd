@@ -19,6 +19,28 @@ if str(ROOT_DIR) not in sys.path:
 import segno
 import yt_dlp
 import server as core
+from backend.database import get_all_settings_masked, init_db, set_setting
+from backend.exporter import generate_excel_report
+from backend.kol_tracker import (
+    create_or_update_kol,
+    parse_shopee_ids_from_url,
+    scan_and_record_kol_post,
+    scan_youtube_channel_for_shopee_links,
+)
+from backend.queries import (
+    query_kols,
+    query_overview,
+    query_product_detail,
+    query_products,
+)
+from backend.seed_data import seed_if_empty
+from backend.shopee_affiliate import sync_shopee_affiliate_products, upsert_manual_product
+from backend.similarity_engine import refresh_gemini_embeddings
+
+
+def _ensure_shopee_db():
+    init_db()
+    seed_if_empty()
 
 # On Vercel, filesystem is read-only except /tmp
 TMP_DATA = Path(tempfile.gettempdir()) / "tiksave_data"
@@ -97,6 +119,47 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path, qs = self._resolve_path()
 
+        if path.startswith("/api/shopee/"):
+            _ensure_shopee_db()
+            flat_qs = {k: v[0] for k, v in qs.items() if v}
+            try:
+                if path == "/api/shopee/overview":
+                    self._send_json(200, query_overview())
+                elif path == "/api/shopee/products":
+                    self._send_json(200, {"items": query_products(flat_qs)})
+                elif path.startswith("/api/shopee/products/"):
+                    item_str = path.split("/api/shopee/products/", 1)[1].strip("/")
+                    if not item_str.isdigit():
+                        self._send_json(400, {"error": "Mã sản phẩm không hợp lệ"})
+                        return
+                    detail = query_product_detail(int(item_str))
+                    if not detail:
+                        self._send_json(404, {"error": "Không tìm thấy sản phẩm"})
+                        return
+                    self._send_json(200, detail)
+                elif path == "/api/shopee/kols":
+                    self._send_json(200, {"items": query_kols()})
+                elif path == "/api/shopee/settings":
+                    self._send_json(200, get_all_settings_masked())
+                elif path == "/api/shopee/export/excel":
+                    cat_id = int(flat_qs["category_id"]) if flat_qs.get("category_id", "").isdigit() else None
+                    search = flat_qs.get("search", "")
+                    xlsx_bytes = generate_excel_report(category_id=cat_id, search=search)
+                    self.send_response(200)
+                    self.send_header(
+                        "Content-Type",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                    self.send_header("Content-Disposition", 'attachment; filename="shopee_analytics.xlsx"')
+                    self.send_header("Content-Length", str(len(xlsx_bytes)))
+                    self.end_headers()
+                    self.wfile.write(xlsx_bytes)
+                else:
+                    self._send_json(404, {"error": "Endpoint Shopee không tồn tại"})
+            except Exception as exc:
+                self._send_json(500, {"error": str(exc)})
+            return
+
         if path == "/api/info":
             host = self.headers.get("Host") or ""
             proto = self.headers.get("X-Forwarded-Proto") or "https"
@@ -140,6 +203,69 @@ class handler(BaseHTTPRequestHandler):
             body = self._read_json_body()
         except Exception as e:
             self._send_json(400, {"ok": False, "error": f"JSON không hợp lệ: {e}"})
+            return
+
+        if path.startswith("/api/shopee/"):
+            _ensure_shopee_db()
+            try:
+                if path == "/api/shopee/products/manual":
+                    if body.get("product_url") and not body.get("item_id"):
+                        s_id, i_id = parse_shopee_ids_from_url(body["product_url"])
+                        if i_id:
+                            body["item_id"] = i_id
+                        if s_id and not body.get("shop_id"):
+                            body["shop_id"] = s_id
+                    if not body.get("item_id") or not body.get("name"):
+                        self._send_json(400, {"error": "Cần nhập Link Shopee hợp lệ và Tên sản phẩm."})
+                        return
+                    res = upsert_manual_product(body)
+                    self._send_json(200, {"ok": True, **res})
+                elif path == "/api/shopee/sync/shopee":
+                    keyword = (body.get("keyword") or "").strip()
+                    category_id = int(body.get("category_id") or 101)
+                    limit = int(body.get("limit") or 20)
+                    if not keyword:
+                        self._send_json(400, {"error": "Vui lòng nhập từ khóa ngành hàng cần đồng bộ."})
+                        return
+                    res = sync_shopee_affiliate_products(keyword=keyword, category_id=category_id, limit=limit)
+                    self._send_json(200, {"ok": True, **res})
+                elif path == "/api/shopee/kols":
+                    if not body.get("name") or not body.get("handle"):
+                        self._send_json(400, {"error": "Vui lòng nhập tên và handle của KOL."})
+                        return
+                    kol = create_or_update_kol(body)
+                    self._send_json(200, {"ok": True, "kol": kol})
+                elif path == "/api/shopee/kols/scan-text":
+                    res = scan_and_record_kol_post(body)
+                    self._send_json(200, {"ok": True, **res})
+                elif path == "/api/shopee/kols/scan-youtube":
+                    kol_id = int(body["kol_id"])
+                    channel_id = (body.get("youtube_channel_id") or "").strip()
+                    if not channel_id:
+                        self._send_json(400, {"error": "Vui lòng nhập YouTube Channel ID (ví dụ UC...)."})
+                        return
+                    res = scan_youtube_channel_for_shopee_links(
+                        kol_id=kol_id,
+                        youtube_channel_id=channel_id,
+                        max_videos=int(body.get("max_videos") or 10),
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                elif path == "/api/shopee/settings":
+                    for k in ("shopee_app_id", "shopee_app_secret", "youtube_api_key", "gemini_api_key"):
+                        if k in body and isinstance(body[k], str):
+                            val = body[k].strip()
+                            if "••••" not in val:
+                                set_setting(k, val)
+                    self._send_json(200, {"ok": True, "settings": get_all_settings_masked()})
+                elif path == "/api/shopee/ai/embed":
+                    count = refresh_gemini_embeddings()
+                    self._send_json(200, {"ok": True, "embedded_products": count})
+                else:
+                    self._send_json(404, {"error": "Endpoint Shopee không tồn tại"})
+            except ValueError as ve:
+                self._send_json(400, {"error": str(ve)})
+            except Exception as exc:
+                self._send_json(500, {"error": str(exc)})
             return
 
         if path == "/api/analyze":
