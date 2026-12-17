@@ -36,7 +36,12 @@ function buildShopeeAffUrl(productUrl) {
   const affId = (localStorage.getItem("shopee_affiliate_id") || "").trim();
   const subId = (localStorage.getItem("shopee_sub_id") || "").trim();
   if (!affId || !productUrl) return "";
-  const cleanUrl = productUrl.split("?")[0];
+  let cleanUrl = productUrl.split("?")[0];
+  // Convert /product/<shopId>/<itemId> to /sp-i.<shopId>.<itemId> so Shopee an_redir avoids /opaanlp/
+  const m = cleanUrl.match(/shopee\.vn\/product\/(\d+)\/(\d+)/i);
+  if (m) {
+    cleanUrl = `https://shopee.vn/sp-i.${m[1]}.${m[2]}`;
+  }
   let out = `https://s.shopee.vn/an_redir?origin_link=${encodeURIComponent(cleanUrl)}&affiliate_id=${encodeURIComponent(affId)}`;
   if (subId) out += `&sub_id=${encodeURIComponent(subId)}`;
   return out;
