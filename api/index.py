@@ -279,7 +279,15 @@ class handler(BaseHTTPRequestHandler):
                     )
                     self._send_json(200, {"ok": True, **res})
                 elif path == "/api/shopee/settings":
-                    for k in ("shopee_app_id", "shopee_app_secret", "youtube_api_key", "gemini_api_key", "addlivetag_api_key"):
+                    for k in (
+                        "shopee_app_id",
+                        "shopee_app_secret",
+                        "youtube_api_key",
+                        "gemini_api_key",
+                        "addlivetag_api_key",
+                        "shopee_affiliate_id",
+                        "shopee_sub_id",
+                    ):
                         if k in body and isinstance(body[k], str):
                             val = body[k].strip()
                             if "••••" not in val:

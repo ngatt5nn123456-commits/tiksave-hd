@@ -166,6 +166,8 @@ def get_all_settings_masked() -> dict:
         "youtube_api_key",
         "gemini_api_key",
         "addlivetag_api_key",
+        "shopee_affiliate_id",
+        "shopee_sub_id",
     ]
     result = {}
     for k in keys:

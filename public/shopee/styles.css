@@ -473,6 +473,23 @@ input:focus, select:focus, textarea:focus {
   background: var(--shopee-soft);
 }
 
+.btn-aff-inline {
+  border: 1px solid rgba(238, 77, 45, 0.35);
+  background: var(--shopee-soft);
+  color: var(--shopee);
+  border-radius: 5px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-aff-inline:hover {
+  background: var(--shopee);
+  color: #fff;
+}
+
 .mall-tag {
   background: #d0011b;
   color: #fff;

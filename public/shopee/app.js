@@ -32,6 +32,16 @@ const esc = (str) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+function buildShopeeAffUrl(productUrl) {
+  const affId = (localStorage.getItem("shopee_affiliate_id") || "").trim();
+  const subId = (localStorage.getItem("shopee_sub_id") || "zalo").trim();
+  if (!affId || !productUrl) return "";
+  const cleanUrl = productUrl.split("?")[0];
+  let out = `https://s.shopee.vn/an_redir?origin_link=${encodeURIComponent(cleanUrl)}&affiliate_id=${encodeURIComponent(affId)}`;
+  if (subId) out += `&sub_id=${encodeURIComponent(subId)}`;
+  return out;
+}
+
 function showToast(msg) {
   const box = document.getElementById("toastContainer");
   const el = document.createElement("div");
@@ -273,7 +283,8 @@ async function loadProducts() {
           </div>
           <div class="prod-link-row">
             <a href="${esc(p.product_url)}" target="_blank" rel="noopener" class="prod-url-link stop-prop">${esc(p.product_url)}</a>
-            <button type="button" class="btn-copy-inline stop-prop" data-copy-url="${esc(p.product_url)}" title="Copy link sản phẩm">📋</button>
+            <button type="button" class="btn-copy-inline stop-prop" data-copy-url="${esc(p.product_url)}" title="Copy link gốc sản phẩm">📋</button>
+            <button type="button" class="btn-aff-inline stop-prop" data-aff-url="${esc(p.product_url)}" title="Chuyển sang link Affiliate (s.shopee.vn) gửi Zalo mở thẳng App Shopee">🔗 Copy Aff (Zalo)</button>
           </div>
         </td>
         <td>
@@ -319,6 +330,24 @@ async function loadProducts() {
     });
   });
 
+  tbody.querySelectorAll(".btn-aff-inline").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const rawUrl = btn.dataset.affUrl;
+      if (!rawUrl) return;
+      const affUrl = buildShopeeAffUrl(rawUrl);
+      if (!affUrl) {
+        await loadSettings();
+        openModal("modalSettings");
+        setTimeout(() => document.getElementById("setShopeeAffId")?.focus(), 100);
+        showToast("Hãy nhập Shopee Affiliate ID của bạn để tạo link Aff gửi Zalo!");
+        return;
+      }
+      await navigator.clipboard.writeText(affUrl);
+      showToast("Đã copy link Aff (s.shopee.vn) — gửi Zalo sẽ mở thẳng App Shopee!");
+    });
+  });
+
   tbody.querySelectorAll(".btn-add-kol-inline").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -348,7 +377,8 @@ async function openProductDrawer(itemId) {
   `;
 
   document.getElementById("drawerProductUrl").href = detail.product_url;
-  document.getElementById("drawerAffiliateUrl").href = detail.affiliate_url || detail.product_url;
+  document.getElementById("drawerAffiliateUrl").href =
+    buildShopeeAffUrl(detail.product_url) || detail.affiliate_url || detail.product_url;
 
   document.getElementById("dPrice").textContent = fmtVND(detail.price);
   document.getElementById("dComm").textContent = `Hoa hồng Affiliate: ${detail.commission_rate}%`;
@@ -485,6 +515,14 @@ async function loadSettings() {
   if (altKeyEl) {
     const localKey = localStorage.getItem("addlivetag_api_key") || "";
     altKeyEl.value = s.addlivetag_api_key || localKey;
+  }
+  const affIdEl = document.getElementById("setShopeeAffId");
+  if (affIdEl) {
+    affIdEl.value = s.shopee_affiliate_id || localStorage.getItem("shopee_affiliate_id") || "";
+  }
+  const subIdEl = document.getElementById("setShopeeSubId");
+  if (subIdEl) {
+    subIdEl.value = s.shopee_sub_id || localStorage.getItem("shopee_sub_id") || "zalo";
   }
 }
 
@@ -808,12 +846,18 @@ function bindEvents() {
       if (altVal && !altVal.includes("••••")) {
         localStorage.setItem("addlivetag_api_key", altVal);
       }
+      const affIdVal = (document.getElementById("setShopeeAffId")?.value || "").trim();
+      const subIdVal = (document.getElementById("setShopeeSubId")?.value || "zalo").trim();
+      localStorage.setItem("shopee_affiliate_id", affIdVal);
+      localStorage.setItem("shopee_sub_id", subIdVal);
       await apiPost("/api/shopee/settings", {
         shopee_app_id: document.getElementById("setShopeeAppId").value,
         shopee_app_secret: document.getElementById("setShopeeSecret").value,
         youtube_api_key: document.getElementById("setYoutubeKey").value,
         gemini_api_key: document.getElementById("setGeminiKey").value,
         addlivetag_api_key: altVal,
+        shopee_affiliate_id: affIdVal,
+        shopee_sub_id: subIdVal,
       });
       showResultBox("settingsResultBox", "Đã lưu cấu hình API thành công!");
       await loadSettings();
