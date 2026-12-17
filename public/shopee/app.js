@@ -32,15 +32,23 @@ const esc = (str) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
-function buildShopeeAffUrl(productUrl) {
+function isDemoProduct(itemId) {
+  return Number(itemId) < 1000000;
+}
+
+function buildShopeeAffUrl(productUrl, itemId) {
   const affId = (localStorage.getItem("shopee_affiliate_id") || "").trim();
   const subId = (localStorage.getItem("shopee_sub_id") || "").trim();
   if (!affId || !productUrl) return "";
-  let cleanUrl = productUrl.split("?")[0];
-  // Convert /product/<shopId>/<itemId> to /sp-i.<shopId>.<itemId> so Shopee an_redir avoids /opaanlp/
-  const m = cleanUrl.match(/shopee\.vn\/product\/(\d+)\/(\d+)/i);
+  if (itemId && isDemoProduct(itemId)) return "__DEMO__";
+  const cleanUrl = productUrl.split("?")[0];
+  const m =
+    cleanUrl.match(/shopee\.vn\/product\/(\d+)\/(\d+)/i) ||
+    cleanUrl.match(/-i\.(\d+)\.(\d+)/i);
   if (m) {
-    cleanUrl = `https://shopee.vn/sp-i.${m[1]}.${m[2]}`;
+    let out = `https://shopee.vn/universal-link/product/${m[1]}/${m[2]}?mmp_pid=an_${encodeURIComponent(affId)}&utm_source=an_${encodeURIComponent(affId)}&utm_medium=affiliates`;
+    if (subId) out += `&utm_content=${encodeURIComponent(subId)}`;
+    return out;
   }
   let out = `https://s.shopee.vn/an_redir?origin_link=${encodeURIComponent(cleanUrl)}&affiliate_id=${encodeURIComponent(affId)}`;
   if (subId) out += `&sub_id=${encodeURIComponent(subId)}`;
@@ -245,6 +253,8 @@ async function loadProducts() {
     cachedSynced = JSON.parse(localStorage.getItem("shopee_synced_products") || "[]");
   } catch (_e) {}
 
+  const hideDemo = document.getElementById("filterHideDemo")?.checked;
+
   const byId = new Map();
   serverItems.forEach((p) => byId.set(Number(p.item_id), p));
   cachedSynced.forEach((p) => {
@@ -262,7 +272,12 @@ async function loadProducts() {
     byId.set(id, p);
   });
 
-  state.products = Array.from(byId.values()).sort((a, b) => Number(b[sortBy] || 0) - Number(a[sortBy] || 0));
+  let mergedList = Array.from(byId.values());
+  const hasRealProducts = mergedList.some((p) => !isDemoProduct(p.item_id));
+  if (hideDemo && hasRealProducts) {
+    mergedList = mergedList.filter((p) => !isDemoProduct(p.item_id));
+  }
+  state.products = mergedList.sort((a, b) => Number(b[sortBy] || 0) - Number(a[sortBy] || 0));
   document.getElementById("productCountLabel").textContent = state.products.length;
 
   const tbody = document.getElementById("productTableBody");
@@ -283,13 +298,14 @@ async function loadProducts() {
           <div class="prod-title">${esc(p.name)}</div>
           <div class="prod-meta">
             ${p.is_mall ? '<span class="mall-tag">Mall</span>' : ""}
+            ${isDemoProduct(p.item_id) ? '<span class="comm-tag" style="background:#f3f4f6;color:#6b7280">Mẫu Demo</span>' : ""}
             <span>${esc(p.category_icon)} ${esc(p.category_name)}</span> •
             <span>🏪 ${esc(p.shop_name)}</span>
           </div>
           <div class="prod-link-row">
             <a href="${esc(p.product_url)}" target="_blank" rel="noopener" class="prod-url-link stop-prop">${esc(p.product_url)}</a>
             <button type="button" class="btn-copy-inline stop-prop" data-copy-url="${esc(p.product_url)}" title="Copy link gốc sản phẩm">📋</button>
-            <button type="button" class="btn-aff-inline stop-prop" data-aff-url="${esc(p.product_url)}" title="Chuyển sang link Affiliate (s.shopee.vn) gửi Zalo mở thẳng App Shopee">🔗 Copy Aff (Zalo)</button>
+            <button type="button" class="btn-aff-inline stop-prop" data-aff-url="${esc(p.product_url)}" data-item-id="${p.item_id}" title="Tạo link Universal Affiliate mở thẳng App Shopee (Zalo)">🔗 Copy Aff (Zalo)</button>
           </div>
         </td>
         <td>
@@ -339,8 +355,13 @@ async function loadProducts() {
     btn.addEventListener("click", async (e) => {
       e.stopPropagation();
       const rawUrl = btn.dataset.affUrl;
+      const itemId = btn.dataset.itemId;
       if (!rawUrl) return;
-      const affUrl = buildShopeeAffUrl(rawUrl);
+      const affUrl = buildShopeeAffUrl(rawUrl, itemId);
+      if (affUrl === "__DEMO__") {
+        showToast("Đây là sản phẩm mẫu (Demo) không có trên Shopee thật!");
+        return;
+      }
       if (!affUrl) {
         await loadSettings();
         openModal("modalSettings");
@@ -349,7 +370,7 @@ async function loadProducts() {
         return;
       }
       await navigator.clipboard.writeText(affUrl);
-      showToast("Đã copy link Aff (s.shopee.vn) — gửi Zalo sẽ mở thẳng App Shopee!");
+      showToast("Đã copy link Universal Affiliate — gửi Zalo sẽ mở thẳng App Shopee!");
     });
   });
 
@@ -382,8 +403,9 @@ async function openProductDrawer(itemId) {
   `;
 
   document.getElementById("drawerProductUrl").href = detail.product_url;
+  const dAff = buildShopeeAffUrl(detail.product_url, detail.item_id);
   document.getElementById("drawerAffiliateUrl").href =
-    buildShopeeAffUrl(detail.product_url) || detail.affiliate_url || detail.product_url;
+    dAff && dAff !== "__DEMO__" ? dAff : detail.affiliate_url || detail.product_url;
 
   document.getElementById("dPrice").textContent = fmtVND(detail.price);
   document.getElementById("dComm").textContent = `Hoa hồng Affiliate: ${detail.commission_rate}%`;
@@ -592,8 +614,8 @@ function bindEvents() {
   ["filterSearch", "filterMinPrice", "filterMaxPrice"].forEach((id) =>
     document.getElementById(id).addEventListener("input", triggerFilter)
   );
-  ["filterMinKols", "filterSortBy", "filterMallOnly"].forEach((id) =>
-    document.getElementById(id).addEventListener("change", loadProducts)
+  ["filterMinKols", "filterSortBy", "filterMallOnly", "filterHideDemo"].forEach((id) =>
+    document.getElementById(id)?.addEventListener("change", loadProducts)
   );
 
   document.getElementById("btnResetFilters").addEventListener("click", () => {
