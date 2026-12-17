@@ -282,3 +282,115 @@ def lookup_addlivetag_product(url_or_id: str, api_key: str | None = None) -> dic
         "tags": ", ".join(cat_path),
         "is_xtra": bool(info.get("isXtra")),
     }
+
+
+def find_similar_across_shops(
+    product_name: str,
+    exclude_item_id: int = 0,
+    exclude_shop_id: int = 0,
+    target_price: int = 0,
+    limit: int = 5,
+    api_key: str | None = None,
+) -> list[dict]:
+    """
+    Searches AddLiveTag Market API for up to 5 DIFFERENT Shopee shops selling the same/closest product,
+    verifies they still exist on Shopee, and ranks by name similarity + sales.
+    """
+    import re
+
+    key = _get_api_key(api_key)
+    cleaned = re.sub(r"\[[^\]]*\]|\([^\)]*\)", " ", product_name or "")
+    words = [w for w in re.split(r"\s+", cleaned.strip()) if w]
+    target_tokens = {w.lower() for w in re.findall(r"\w+", (product_name or "").lower()) if len(w) > 1}
+
+    queries = []
+    if len(words) >= 6:
+        queries.append(" ".join(words[:7]))
+    if len(words) >= 3:
+        queries.append(" ".join(words[:4]))
+    if not queries and product_name:
+        queries.append(product_name.strip()[:80])
+
+    raw_candidates = []
+    seen_items = {int(exclude_item_id)} if exclude_item_id else set()
+    for q in queries:
+        resp = requests.get(
+            ADDLIVETAG_MARKET_URL,
+            params={"q": q, "limit": 40, "sort": "revenue_30d"},
+            headers={"X-API-Key": key},
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            continue
+        for p in resp.json().get("products") or []:
+            iid = int(p.get("itemId") or 0)
+            sid = int(p.get("shopId") or 0)
+            price = int(round(float(p.get("price") or p.get("priceMin") or 0)))
+            if not iid or iid in seen_items or sid == int(exclude_shop_id or 0) or price <= 0:
+                continue
+            seen_items.add(iid)
+            raw_candidates.append(p)
+        if len(raw_candidates) >= 15:
+            break
+
+    # Rank by lexical similarity with original product name + revenue weight
+    scored = []
+    for p in raw_candidates:
+        cand_name = (p.get("productName") or "").strip()
+        cand_tokens = {w.lower() for w in re.findall(r"\w+", cand_name.lower()) if len(w) > 1}
+        if target_tokens and cand_tokens:
+            overlap = len(target_tokens & cand_tokens) / len(target_tokens | cand_tokens)
+        else:
+            overlap = 0.0
+        scored.append((overlap, int(p.get("revenue30d") or 0), p))
+
+    scored.sort(key=lambda x: (round(x[0], 2), x[1]), reverse=True)
+
+    # Deduplicate by shopId first (take top ~10 different shops to batch-verify existence)
+    unique_shop_candidates = []
+    seen_shops = {int(exclude_shop_id)} if exclude_shop_id else set()
+    for overlap, _, p in scored:
+        sid = int(p.get("shopId") or 0)
+        if sid in seen_shops:
+            continue
+        seen_shops.add(sid)
+        unique_shop_candidates.append((overlap, p))
+        if len(unique_shop_candidates) >= max(10, limit * 2):
+            break
+
+    valid_ids = filter_existing_item_ids([int(p["itemId"]) for _, p in unique_shop_candidates], key)
+
+    results = []
+    for overlap, p in unique_shop_candidates:
+        iid = int(p["itemId"])
+        if valid_ids is not None and iid not in valid_ids:
+            continue
+        sid = int(p.get("shopId") or 0)
+        price = int(round(float(p.get("price") or p.get("priceMin") or 0)))
+        comm_raw = float(p.get("commissionRate") or 0)
+        comm_pct = round(comm_raw * 100.0 if comm_raw <= 1.0 else comm_raw, 2)
+        price_diff_pct = (
+            round(((price - target_price) / target_price) * 100.0, 1)
+            if target_price > 0
+            else 0.0
+        )
+        results.append(
+            {
+                "item_id": iid,
+                "shop_id": sid,
+                "shop_name": (p.get("shopName") or f"Shop #{sid}").strip(),
+                "name": (p.get("productName") or "").strip(),
+                "price": price,
+                "price_diff_pct": price_diff_pct,
+                "commission_rate": comm_pct,
+                "sold_30d": int(p.get("sold30d") or p.get("sales") or 0),
+                "revenue_30d": int(p.get("revenue30d") or 0),
+                "rating": round(float(p.get("rating") or 4.8), 1),
+                "product_url": p.get("productLink") or f"https://shopee.vn/product/{sid}/{iid}",
+                "similarity_pct": min(99.0, max(55.0, round(overlap * 125.0, 1))),
+            }
+        )
+        if len(results) >= limit:
+            break
+
+    return results

@@ -19,7 +19,7 @@ if str(ROOT_DIR) not in sys.path:
 import segno
 import yt_dlp
 import server as core
-from backend.addlivetag_client import lookup_addlivetag_product, sync_addlivetag_market
+from backend.addlivetag_client import find_similar_across_shops, lookup_addlivetag_product, sync_addlivetag_market
 from backend.database import get_all_settings_masked, init_db, set_setting
 from backend.exporter import generate_excel_report
 from backend.kol_tracker import (
@@ -254,6 +254,20 @@ class handler(BaseHTTPRequestHandler):
                         return
                     info = lookup_addlivetag_product(url_or_id, api_key=body.get("api_key"))
                     self._send_json(200, {"ok": True, "product": info})
+                elif path == "/api/shopee/addlivetag/similar-shops":
+                    name = (body.get("name") or "").strip()
+                    if not name:
+                        self._send_json(400, {"error": "Thiếu tên sản phẩm để tìm shop tương tự."})
+                        return
+                    items = find_similar_across_shops(
+                        product_name=name,
+                        exclude_item_id=int(body.get("item_id") or 0),
+                        exclude_shop_id=int(body.get("shop_id") or 0),
+                        target_price=int(body.get("price") or 0),
+                        limit=int(body.get("limit") or 5),
+                        api_key=body.get("api_key"),
+                    )
+                    self._send_json(200, {"ok": True, "items": items})
                 elif path == "/api/shopee/kols":
                     if not body.get("name") or not body.get("handle"):
                         self._send_json(400, {"error": "Vui lòng nhập tên và handle của KOL."})

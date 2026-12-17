@@ -391,8 +391,91 @@ async function loadProducts() {
   });
 }
 
+function renderSimilarCards(items, isCrossShop = false) {
+  const simGrid = document.getElementById("drawerSimilarGrid");
+  if (!items || !items.length) {
+    simGrid.innerHTML = `<p class="section-hint">Chưa tìm thấy shop khác bán sản phẩm tương tự. Hãy bấm "🔍 Tìm 5 Shop (Sàn Cam API)" nếu đã cấu hình Key.</p>`;
+    return;
+  }
+  simGrid.innerHTML = items
+    .map(
+      (sp) => `<div class="sim-card">
+        <div>
+          <div class="sim-top">
+            <span class="sim-score">⚡ ${sp.similarity_pct}% giống</span>
+            <span style="font-size:11px;color:#6b7280">${isCrossShop ? `HH ${sp.commission_rate}%` : `🎥 ${sp.kol_count || 0} KOL`}</span>
+          </div>
+          <div class="sim-name">${esc(sp.name)}</div>
+          <div style="font-size:12px;color:#374151;margin-bottom:4px">🏪 <strong>${esc(sp.shop_name || "Shopee Shop")}</strong></div>
+          <div style="font-weight:800;color:#ee4d2d;margin-bottom:4px">
+            ${fmtVND(sp.price)}
+            <span style="font-size:11px;font-weight:600;color:#6b7280">(${sp.price_diff_pct >= 0 ? "+" : ""}${sp.price_diff_pct}%)</span>
+          </div>
+          <div style="font-size:12px;color:#374151;margin-bottom:6px">
+            DT 30N: <strong>${fmtCompactVND(sp.revenue_30d)}</strong> • Bán: ${fmtNum(sp.sold_30d)}
+          </div>
+          <div class="sim-reasons">
+            ${(sp.match_reasons || []).map((r) => `<span class="reason-chip">${esc(r)}</span>`).join("")}
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+          <button type="button" class="btn-aff-inline" style="flex:1;padding:6px 8px" data-aff-url="${esc(sp.product_url)}" data-item-id="${sp.item_id}">🔗 Copy Aff (Zalo)</button>
+          <a href="${esc(sp.product_url)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Link SP ↗</a>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  simGrid.querySelectorAll(".btn-aff-inline").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const affUrl = buildShopeeAffUrl(btn.dataset.affUrl, btn.dataset.itemId);
+      if (!affUrl || affUrl === "__DEMO__") {
+        showToast("Hãy nhập Shopee Affiliate ID trong Cấu Hình API trước nhé!");
+        return;
+      }
+      await navigator.clipboard.writeText(affUrl);
+      showToast("Đã copy link Universal Affiliate của shop này!");
+    });
+  });
+}
+
+async function fetch5DifferentShops(detail) {
+  const storedKey = localStorage.getItem("addlivetag_api_key") || "";
+  if (!storedKey) return false;
+  const simGrid = document.getElementById("drawerSimilarGrid");
+  simGrid.innerHTML = `<p class="section-hint">⏳ Đang tìm 5 shop khác nhau bán sản phẩm giống hệt trên Shopee...</p>`;
+  try {
+    const res = await apiPost("/api/shopee/addlivetag/similar-shops", {
+      item_id: detail.item_id,
+      shop_id: detail.shop_id,
+      name: detail.name,
+      price: detail.price,
+      limit: 5,
+      api_key: storedKey,
+    });
+    if (res.items && res.items.length) {
+      renderSimilarCards(res.items, true);
+      return true;
+    }
+  } catch (_e) {}
+  return false;
+}
+
 async function openProductDrawer(itemId) {
-  const detail = await apiGet(`/api/shopee/products/${itemId}`);
+  let detail = null;
+  try {
+    detail = await apiGet(`/api/shopee/products/${itemId}`);
+  } catch (_err) {
+    const localProd = state.products.find((p) => Number(p.item_id) === Number(itemId));
+    if (!localProd) throw _err;
+    detail = {
+      ...localProd,
+      shop_url: `https://shopee.vn/shop/${localProd.shop_id}`,
+      snapshots_30d: [],
+      kol_promotions: [],
+      similar_products: [],
+    };
+  }
   state.currentDetail = detail;
 
   document.getElementById("drawerCategory").textContent = `${detail.category_icon} ${detail.category_name}`;
@@ -451,38 +534,10 @@ async function openProductDrawer(itemId) {
       .join("");
   }
 
-  // Similar products grid
-  const simGrid = document.getElementById("drawerSimilarGrid");
-  if (!detail.similar_products.length) {
-    simGrid.innerHTML = `<p class="section-hint">Chưa có sản phẩm tương tự đủ ngưỡng tương đồng trong hệ thống.</p>`;
-  } else {
-    simGrid.innerHTML = detail.similar_products
-      .map(
-        (sp) => `<div class="sim-card">
-          <div>
-            <div class="sim-top">
-              <span class="sim-score">⚡ ${sp.similarity_pct}% tương đồng</span>
-              <span style="font-size:11px;color:#6b7280">🎥 ${sp.kol_count} KOL</span>
-            </div>
-            <div class="sim-name">${esc(sp.name)}</div>
-            <div style="font-weight:800;color:#ee4d2d;margin-bottom:4px">
-              ${fmtVND(sp.price)}
-              <span style="font-size:11px;font-weight:600;color:#6b7280">(${sp.price_diff_pct >= 0 ? "+" : ""}${sp.price_diff_pct}%)</span>
-            </div>
-            <div style="font-size:12px;color:#374151;margin-bottom:6px">
-              DT 30N: <strong>${fmtCompactVND(sp.revenue_30d)}</strong> • Bán: ${fmtNum(sp.sold_30d)}
-            </div>
-            <div class="sim-reasons">
-              ${(sp.match_reasons || []).map((r) => `<span class="reason-chip">${esc(r)}</span>`).join("")}
-            </div>
-          </div>
-          <div style="display:flex;gap:6px;margin-top:6px">
-            <button class="btn btn-secondary btn-sm" style="flex:1" onclick="openProductDrawer(${sp.item_id})">So sánh chi tiết</button>
-            <a href="${esc(sp.product_url)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Link SP ↗</a>
-          </div>
-        </div>`
-      )
-      .join("");
+  // Similar products grid (auto-fetch 5 different shops via AddLiveTag if key is saved)
+  renderSimilarCards(detail.similar_products || [], false);
+  if (localStorage.getItem("addlivetag_api_key")) {
+    fetch5DifferentShops(detail);
   }
 
   document.getElementById("drawerBackdrop").classList.remove("hidden");
@@ -637,6 +692,14 @@ function bindEvents() {
     if (!state.currentDetail) return;
     await navigator.clipboard.writeText(state.currentDetail.product_url);
     showToast("Đã copy link sản phẩm Shopee!");
+  });
+
+  document.getElementById("btnFind5Shops")?.addEventListener("click", async () => {
+    if (!state.currentDetail) return;
+    const ok = await fetch5DifferentShops(state.currentDetail);
+    if (!ok) {
+      showToast("Hãy nhập AddLiveTag API Key trong ⚙️ Cấu Hình API để tìm 5 shop!");
+    }
   });
 
   document.getElementById("btnScanForThisProduct").addEventListener("click", () => {
