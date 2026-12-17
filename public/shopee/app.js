@@ -1,4 +1,4 @@
-﻿const state = {
+const state = {
   selectedCategoryId: "",
   categories: [],
   products: [],
@@ -224,7 +224,30 @@ async function loadProducts() {
   if (mallOnly) qs.set("mall_only", "1");
 
   const data = await apiGet("/api/shopee/products?" + qs.toString());
-  state.products = data.items || [];
+  const serverItems = data.items || [];
+  let cachedSynced = [];
+  try {
+    cachedSynced = JSON.parse(localStorage.getItem("shopee_synced_products") || "[]");
+  } catch (_e) {}
+
+  const byId = new Map();
+  serverItems.forEach((p) => byId.set(Number(p.item_id), p));
+  cachedSynced.forEach((p) => {
+    const id = Number(p.item_id);
+    if (byId.has(id)) return;
+    if (state.selectedCategoryId && String(p.category_id) !== String(state.selectedCategoryId)) return;
+    if (search) {
+      const hay = `${p.name} ${p.tags || ""} ${p.shop_name || ""}`.toLowerCase();
+      if (!hay.includes(search.toLowerCase())) return;
+    }
+    if (minP && Number(p.price) < Number(minP)) return;
+    if (maxP && Number(p.price) > Number(maxP)) return;
+    if (minK && Number(p.kol_count || 0) < Number(minK)) return;
+    if (mallOnly && !p.is_mall) return;
+    byId.set(id, p);
+  });
+
+  state.products = Array.from(byId.values()).sort((a, b) => Number(b[sortBy] || 0) - Number(a[sortBy] || 0));
   document.getElementById("productCountLabel").textContent = state.products.length;
 
   const tbody = document.getElementById("productTableBody");
@@ -431,7 +454,10 @@ async function loadSettings() {
   document.getElementById("setYoutubeKey").value = s.youtube_api_key || "";
   document.getElementById("setGeminiKey").value = s.gemini_api_key || "";
   const altKeyEl = document.getElementById("setAddlivetagKey");
-  if (altKeyEl) altKeyEl.value = s.addlivetag_api_key || "";
+  if (altKeyEl) {
+    const localKey = localStorage.getItem("addlivetag_api_key") || "";
+    altKeyEl.value = s.addlivetag_api_key || localKey;
+  }
 }
 
 function openModal(id) {
@@ -615,12 +641,24 @@ function bindEvents() {
     altForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
+        const storedKey = localStorage.getItem("addlivetag_api_key") || "";
         const res = await apiPost("/api/shopee/sync/addlivetag", {
           keyword: document.getElementById("altKeyword").value,
           category_id: Number(document.getElementById("altCategory").value),
           sort: document.getElementById("altSort").value,
           limit: Number(document.getElementById("altLimit").value || 20),
+          api_key: storedKey,
         });
+        if (Array.isArray(res.products) && res.products.length) {
+          let prev = [];
+          try {
+            prev = JSON.parse(localStorage.getItem("shopee_synced_products") || "[]");
+          } catch (_e) {}
+          const merged = new Map();
+          prev.forEach((p) => merged.set(Number(p.item_id), p));
+          res.products.forEach((p) => merged.set(Number(p.item_id), p));
+          localStorage.setItem("shopee_synced_products", JSON.stringify(Array.from(merged.values()).slice(-200)));
+        }
         showResultBox(
           "prodSyncResultBox",
           `Đã kéo thành công ${res.synced_count} sản phẩm Shopee thật từ Sàn Cam API (${res.keyword})!`
@@ -644,7 +682,8 @@ function bindEvents() {
       try {
         btnLookup.disabled = true;
         btnLookup.textContent = "⏳...";
-        const res = await apiPost("/api/shopee/addlivetag/lookup", { url: urlVal });
+        const storedKey = localStorage.getItem("addlivetag_api_key") || "";
+        const res = await apiPost("/api/shopee/addlivetag/lookup", { url: urlVal, api_key: storedKey });
         const p = res.product;
         if (p.product_url) document.getElementById("mpUrl").value = p.product_url;
         if (p.name) document.getElementById("mpName").value = p.name;
@@ -705,12 +744,16 @@ function bindEvents() {
   document.getElementById("formSettings").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
+      const altVal = (document.getElementById("setAddlivetagKey")?.value || "").trim();
+      if (altVal && !altVal.includes("••••")) {
+        localStorage.setItem("addlivetag_api_key", altVal);
+      }
       await apiPost("/api/shopee/settings", {
         shopee_app_id: document.getElementById("setShopeeAppId").value,
         shopee_app_secret: document.getElementById("setShopeeSecret").value,
         youtube_api_key: document.getElementById("setYoutubeKey").value,
         gemini_api_key: document.getElementById("setGeminiKey").value,
-        addlivetag_api_key: document.getElementById("setAddlivetagKey").value,
+        addlivetag_api_key: altVal,
       });
       showResultBox("settingsResultBox", "Đã lưu cấu hình API thành công!");
       await loadSettings();

@@ -49,8 +49,13 @@ def sync_addlivetag_market(
     products = data.get("products") or []
     today_str = date.today().isoformat()
     synced_count = 0
+    normalized_items = []
 
     with get_db() as conn:
+        cat_row = conn.execute("SELECT name, icon FROM categories WHERE id = ?", (category_id,)).fetchone()
+        cat_name = cat_row["name"] if cat_row else "Ngành hàng"
+        cat_icon = cat_row["icon"] if cat_row else "📦"
+
         for p in products:
             item_id = int(p["itemId"])
             shop_id = int(p.get("shopId") or 299999)
@@ -148,11 +153,43 @@ def sync_addlivetag_market(
                 (item_id, today_str, price, historical_sold, daily_sold, daily_sold * price),
             )
             synced_count += 1
+            normalized_items.append(
+                {
+                    "item_id": item_id,
+                    "shop_id": shop_id,
+                    "category_id": category_id,
+                    "name": name,
+                    "price": price,
+                    "original_price": orig_price,
+                    "commission_rate": comm_pct,
+                    "historical_sold": historical_sold,
+                    "sold_7d": sold_7d,
+                    "sold_30d": sold_30d,
+                    "revenue_7d": revenue_7d,
+                    "revenue_30d": revenue_30d,
+                    "growth_rate_7d": growth_pct,
+                    "rating": rating,
+                    "review_count": 0,
+                    "image_url": image_url,
+                    "product_url": product_url,
+                    "affiliate_url": product_url,
+                    "tags": keyword.strip(),
+                    "category_name": cat_name,
+                    "category_icon": cat_icon,
+                    "shop_name": shop_name,
+                    "is_mall": bool(is_mall),
+                    "shop_location": "Việt Nam",
+                    "kol_count": 0,
+                    "kol_views": 0,
+                    "sparkline_14d": [daily_sold * price] * 14 if daily_sold > 0 else [],
+                }
+            )
 
     return {
         "synced_count": synced_count,
         "keyword": keyword,
         "cached": bool(data.get("cached")),
+        "products": normalized_items,
     }
 
 
