@@ -19,6 +19,7 @@ if str(ROOT_DIR) not in sys.path:
 import segno
 import yt_dlp
 import server as core
+from backend.addlivetag_client import lookup_addlivetag_product, sync_addlivetag_market
 from backend.database import get_all_settings_masked, init_db, set_setting
 from backend.exporter import generate_excel_report
 from backend.kol_tracker import (
@@ -229,6 +230,29 @@ class handler(BaseHTTPRequestHandler):
                         return
                     res = sync_shopee_affiliate_products(keyword=keyword, category_id=category_id, limit=limit)
                     self._send_json(200, {"ok": True, **res})
+                elif path == "/api/shopee/sync/addlivetag":
+                    keyword = (body.get("keyword") or "").strip()
+                    category_id = int(body.get("category_id") or 101)
+                    limit = int(body.get("limit") or 20)
+                    sort = (body.get("sort") or "revenue_30d").strip()
+                    if not keyword:
+                        self._send_json(400, {"error": "Vui lòng nhập từ khóa sản phẩm/ngành hàng cần lấy."})
+                        return
+                    res = sync_addlivetag_market(
+                        keyword=keyword,
+                        category_id=category_id,
+                        limit=limit,
+                        sort=sort,
+                        api_key=body.get("api_key"),
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                elif path == "/api/shopee/addlivetag/lookup":
+                    url_or_id = (body.get("url") or body.get("item_id") or "").strip()
+                    if not url_or_id:
+                        self._send_json(400, {"error": "Vui lòng dán link Shopee hoặc nhập Item ID."})
+                        return
+                    info = lookup_addlivetag_product(url_or_id, api_key=body.get("api_key"))
+                    self._send_json(200, {"ok": True, "product": info})
                 elif path == "/api/shopee/kols":
                     if not body.get("name") or not body.get("handle"):
                         self._send_json(400, {"error": "Vui lòng nhập tên và handle của KOL."})
@@ -251,7 +275,7 @@ class handler(BaseHTTPRequestHandler):
                     )
                     self._send_json(200, {"ok": True, **res})
                 elif path == "/api/shopee/settings":
-                    for k in ("shopee_app_id", "shopee_app_secret", "youtube_api_key", "gemini_api_key"):
+                    for k in ("shopee_app_id", "shopee_app_secret", "youtube_api_key", "gemini_api_key", "addlivetag_api_key"):
                         if k in body and isinstance(body[k], str):
                             val = body[k].strip()
                             if "••••" not in val:

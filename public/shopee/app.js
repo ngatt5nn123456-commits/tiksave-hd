@@ -175,6 +175,8 @@ function populateCategorySelects() {
     .join("");
   document.getElementById("mpCategory").innerHTML = opts;
   document.getElementById("syncCategory").innerHTML = opts;
+  const altCat = document.getElementById("altCategory");
+  if (altCat) altCat.innerHTML = opts;
 }
 
 function renderCategoriesTab(marketTrend) {
@@ -428,6 +430,8 @@ async function loadSettings() {
   document.getElementById("setShopeeSecret").value = s.shopee_app_secret || "";
   document.getElementById("setYoutubeKey").value = s.youtube_api_key || "";
   document.getElementById("setGeminiKey").value = s.gemini_api_key || "";
+  const altKeyEl = document.getElementById("setAddlivetagKey");
+  if (altKeyEl) altKeyEl.value = s.addlivetag_api_key || "";
 }
 
 function openModal(id) {
@@ -469,6 +473,7 @@ function bindEvents() {
           "new-kol": "formNewKol",
           "manual-prod": "formManualProduct",
           "api-sync": "formShopeeSync",
+          "addlivetag-sync": "formAddlivetagSync",
         };
         document.getElementById(map[st.dataset.subtab]).classList.add("active");
       });
@@ -604,6 +609,60 @@ function bindEvents() {
     }
   });
 
+  // Form: AddLiveTag (San Cam) Market Sync
+  const altForm = document.getElementById("formAddlivetagSync");
+  if (altForm) {
+    altForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await apiPost("/api/shopee/sync/addlivetag", {
+          keyword: document.getElementById("altKeyword").value,
+          category_id: Number(document.getElementById("altCategory").value),
+          sort: document.getElementById("altSort").value,
+          limit: Number(document.getElementById("altLimit").value || 20),
+        });
+        showResultBox(
+          "prodSyncResultBox",
+          `Đã kéo thành công ${res.synced_count} sản phẩm Shopee thật từ Sàn Cam API (${res.keyword})!`
+        );
+        await Promise.all([loadOverview(), loadProducts()]);
+      } catch (err) {
+        showResultBox("prodSyncResultBox", err.message, true);
+      }
+    });
+  }
+
+  // Button: Auto-lookup single Shopee URL via AddLiveTag
+  const btnLookup = document.getElementById("btnLookupShopeeUrl");
+  if (btnLookup) {
+    btnLookup.addEventListener("click", async () => {
+      const urlVal = document.getElementById("mpUrl").value.trim();
+      if (!urlVal) {
+        showToast("Hãy dán link Shopee trước nhé!");
+        return;
+      }
+      try {
+        btnLookup.disabled = true;
+        btnLookup.textContent = "⏳...";
+        const res = await apiPost("/api/shopee/addlivetag/lookup", { url: urlVal });
+        const p = res.product;
+        if (p.product_url) document.getElementById("mpUrl").value = p.product_url;
+        if (p.name) document.getElementById("mpName").value = p.name;
+        if (p.shop_name) document.getElementById("mpShopName").value = p.shop_name;
+        if (p.price) document.getElementById("mpPrice").value = p.price;
+        if (p.historical_sold !== undefined) document.getElementById("mpSold").value = p.historical_sold;
+        if (p.commission_rate) document.getElementById("mpComm").value = p.commission_rate;
+        if (p.tags) document.getElementById("mpTags").value = p.tags;
+        showResultBox("prodSyncResultBox", `Đã tự lấy thông tin SP #${p.item_id} từ Sàn Cam API! Bấm Lưu để thêm vào bảng.`);
+      } catch (err) {
+        showResultBox("prodSyncResultBox", err.message, true);
+      } finally {
+        btnLookup.disabled = false;
+        btnLookup.textContent = "🔍 Tự lấy";
+      }
+    });
+  }
+
   // Form: Manual Product
   document.getElementById("formManualProduct").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -651,6 +710,7 @@ function bindEvents() {
         shopee_app_secret: document.getElementById("setShopeeSecret").value,
         youtube_api_key: document.getElementById("setYoutubeKey").value,
         gemini_api_key: document.getElementById("setGeminiKey").value,
+        addlivetag_api_key: document.getElementById("setAddlivetagKey").value,
       });
       showResultBox("settingsResultBox", "Đã lưu cấu hình API thành công!");
       await loadSettings();

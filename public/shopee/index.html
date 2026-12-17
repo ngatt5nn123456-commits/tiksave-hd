@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
@@ -353,14 +353,46 @@
       </div>
       <div class="modal-body">
         <div class="sub-tabs">
-          <button class="sub-tab active" data-subtab="manual-prod">Thêm Sản Phẩm Qua Link Shopee</button>
-          <button class="sub-tab" data-subtab="api-sync">Đồng Bộ Tự Động Từ Shopee Affiliate API</button>
+          <button class="sub-tab active" data-subtab="addlivetag-sync">⚡ Đồng Bộ Sàn Cam API</button>
+          <button class="sub-tab" data-subtab="manual-prod">Thêm Qua Link Shopee</button>
+          <button class="sub-tab" data-subtab="api-sync">Shopee Open API</button>
         </div>
 
-        <form id="formManualProduct" class="subtab-content active">
+        <form id="formAddlivetagSync" class="subtab-content active">
+          <p class="section-hint">Lấy dữ liệu sản phẩm, doanh thu 30N, tăng trưởng &amp; hoa hồng trực tiếp từ <strong>data.addlivetag.com</strong> (cần nhập <strong>AddLiveTag API Key</strong> trong ⚙️ Cấu Hình API).</p>
           <div class="form-row">
-            <label>Link Sản Phẩm Shopee (Tự động tách Shop ID & Item ID từ URL)</label>
-            <input type="url" id="mpUrl" placeholder="https://shopee.vn/Ten-San-Pham-i.200101.399999 hoặc https://shopee.vn/product/200101/399999" required />
+            <label>Từ khóa sản phẩm / Ngành hàng muốn lấy từ Shopee</label>
+            <input type="text" id="altKeyword" placeholder="VD: kem chống nắng, nồi chiên không dầu..." required />
+          </div>
+          <div class="form-grid-3">
+            <div class="form-row">
+              <label>Nhóm Ngành hàng</label>
+              <select id="altCategory"></select>
+            </div>
+            <div class="form-row">
+              <label>Sắp xếp theo</label>
+              <select id="altSort">
+                <option value="revenue_30d">Doanh thu 30N</option>
+                <option value="sold_30d">Lượt bán 30N</option>
+                <option value="growth">Tăng trưởng</option>
+                <option value="comm_rate">Hoa hồng cao</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Số lượng (1 - 100)</label>
+              <input type="number" id="altLimit" value="20" min="1" max="100" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary full-width">⚡ Kéo Dữ Liệu Shopee Từ Sàn Cam API</button>
+        </form>
+
+        <form id="formManualProduct" class="subtab-content">
+          <div class="form-row">
+            <label>Link Sản Phẩm Shopee (Dán link rồi bấm Tự lấy thông tin nếu có AddLiveTag Key)</label>
+            <div class="inline-inputs">
+              <input type="url" id="mpUrl" style="flex:1" placeholder="https://shopee.vn/product/200101/399999 hoặc https://s.shopee.vn/..." required />
+              <button type="button" class="btn btn-outline btn-sm" id="btnLookupShopeeUrl">🔍 Tự lấy</button>
+            </div>
           </div>
           <div class="form-row">
             <label>Tên Sản Phẩm</label>
@@ -460,6 +492,14 @@
                 <input type="password" id="setGeminiKey" placeholder="AIzaSy..." />
                 <button type="button" class="btn btn-outline" id="btnRunGeminiEmbed">Tạo Vector AI</button>
               </div>
+            </div>
+          </div>
+
+          <div class="settings-block">
+            <h4>4. AddLiveTag / Sàn Cam Product Data API (Khuyên dùng - không cần chờ Shopee duyệt)</h4>
+            <div class="form-row">
+              <label>AddLiveTag API Key (Lấy tại addlivetag.com → API Key)</label>
+              <input type="password" id="setAddlivetagKey" placeholder="Nhập API Key từ addlivetag.com..." />
             </div>
           </div>
 

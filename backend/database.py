@@ -141,7 +141,10 @@ def init_db() -> None:
 def get_setting(key: str, default: str = "") -> str:
     with get_db() as conn:
         row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
-        return row["value"] if row else default
+        if row and row["value"]:
+            return row["value"]
+    env_val = os.environ.get(key.upper(), "").strip()
+    return env_val if env_val else default
 
 
 def set_setting(key: str, value: str) -> None:
@@ -162,6 +165,7 @@ def get_all_settings_masked() -> dict:
         "shopee_app_secret",
         "youtube_api_key",
         "gemini_api_key",
+        "addlivetag_api_key",
     ]
     result = {}
     for k in keys:
