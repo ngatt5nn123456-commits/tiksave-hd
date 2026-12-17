@@ -271,6 +271,10 @@ async function loadProducts() {
             <span>${esc(p.category_icon)} ${esc(p.category_name)}</span> •
             <span>🏪 ${esc(p.shop_name)}</span>
           </div>
+          <div class="prod-link-row">
+            <a href="${esc(p.product_url)}" target="_blank" rel="noopener" class="prod-url-link stop-prop">${esc(p.product_url)}</a>
+            <button type="button" class="btn-copy-inline stop-prop" data-copy-url="${esc(p.product_url)}" title="Copy link sản phẩm">📋</button>
+          </div>
         </td>
         <td>
           <div style="font-weight:700">${fmtVND(p.price)}</div>
@@ -299,6 +303,16 @@ async function loadProducts() {
       </tr>`;
     })
     .join("");
+
+  tbody.querySelectorAll(".btn-copy-inline").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const url = btn.dataset.copyUrl;
+      if (!url) return;
+      await navigator.clipboard.writeText(url);
+      showToast("Đã copy link sản phẩm: " + url);
+    });
+  });
 
   tbody.querySelectorAll("tr[data-itemid]").forEach((tr) => {
     tr.addEventListener("click", (e) => {
@@ -642,9 +656,11 @@ function bindEvents() {
       e.preventDefault();
       try {
         const storedKey = localStorage.getItem("addlivetag_api_key") || "";
+        const kw = document.getElementById("altKeyword").value.trim();
+        const catId = Number(document.getElementById("altCategory").value);
         const res = await apiPost("/api/shopee/sync/addlivetag", {
-          keyword: document.getElementById("altKeyword").value,
-          category_id: Number(document.getElementById("altCategory").value),
+          keyword: kw,
+          category_id: catId,
           sort: document.getElementById("altSort").value,
           limit: Number(document.getElementById("altLimit").value || 20),
           api_key: storedKey,
@@ -657,12 +673,12 @@ function bindEvents() {
           const merged = new Map();
           prev.forEach((p) => merged.set(Number(p.item_id), p));
           res.products.forEach((p) => merged.set(Number(p.item_id), p));
-          localStorage.setItem("shopee_synced_products", JSON.stringify(Array.from(merged.values()).slice(-200)));
+          localStorage.setItem("shopee_synced_products", JSON.stringify(Array.from(merged.values()).slice(-400)));
         }
-        showResultBox(
-          "prodSyncResultBox",
-          `Đã kéo thành công ${res.synced_count} sản phẩm Shopee thật từ Sàn Cam API (${res.keyword})!`
-        );
+        state.selectedCategoryId = String(catId);
+        document.getElementById("filterSearch").value = kw;
+        closeModal("modalAddProduct");
+        showToast(`Đã kéo ${res.synced_count} sản phẩm "${kw}" — đang hiển thị danh sách!`);
         await Promise.all([loadOverview(), loadProducts()]);
       } catch (err) {
         showResultBox("prodSyncResultBox", err.message, true);

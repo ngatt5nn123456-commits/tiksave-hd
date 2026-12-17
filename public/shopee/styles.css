@@ -438,6 +438,41 @@ input:focus, select:focus, textarea:focus {
   color: var(--muted);
 }
 
+.prod-link-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.prod-url-link {
+  font-size: 11px;
+  color: var(--blue);
+  text-decoration: none;
+  max-width: 280px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prod-url-link:hover {
+  text-decoration: underline;
+}
+
+.btn-copy-inline {
+  border: 1px solid var(--border);
+  background: #f9fafb;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.btn-copy-inline:hover {
+  border-color: var(--shopee);
+  background: var(--shopee-soft);
+}
+
 .mall-tag {
   background: #d0011b;
   color: #fff;
