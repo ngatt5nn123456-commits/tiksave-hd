@@ -41,7 +41,7 @@ def filter_existing_item_ids(item_ids: list[int], api_key: str) -> set[int] | No
             for entry in bdata.get("products") or []:
                 pi = entry.get("productInfo") or {}
                 if (
-                    entry.get("status") == "success"
+                    entry.get("status") in ("success", "stale")
                     and entry.get("dataSource") != "fallback"
                     and pi.get("price")
                     and float(pi.get("price") or 0) > 0
