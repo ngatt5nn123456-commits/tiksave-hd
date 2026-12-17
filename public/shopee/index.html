@@ -248,16 +248,29 @@
       </div>
       <div class="modal-body">
         <div class="sub-tabs">
-          <button class="sub-tab active" data-subtab="scan-post">Dán Nội Dung Bài Đăng / Mô Tả Video</button>
-          <button class="sub-tab" data-subtab="scan-yt">Quét Tự Động YouTube API</button>
-          <button class="sub-tab" data-subtab="new-kol">Thêm Hồ Sơ KOL Mới</button>
+          <button class="sub-tab active" data-subtab="scan-post">Dán Link (FB, IG, TikTok, YT)</button>
+          <button class="sub-tab" data-subtab="import-csv">📥 Nhập CSV Hàng Loạt</button>
+          <button class="sub-tab" data-subtab="scan-yt">YouTube API</button>
+          <button class="sub-tab" data-subtab="new-kol">+ KOL Mới</button>
         </div>
 
         <!-- Subtab 1: Paste Post Description -->
         <form id="formScanPost" class="subtab-content active">
-          <div class="form-row">
-            <label>Chọn KOL / KOC thực hiện quảng bá</label>
-            <select id="scanKolSelect" required></select>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label>Chọn KOL / KOC</label>
+              <select id="scanKolSelect" required></select>
+            </div>
+            <div class="form-row">
+              <label>Nền tảng bài đăng</label>
+              <select id="scanPlatform">
+                <option value="Facebook">Facebook</option>
+                <option value="Instagram">Instagram (IG)</option>
+                <option value="TikTok">TikTok</option>
+                <option value="YouTube">YouTube</option>
+                <option value="Threads">Threads</option>
+              </select>
+            </div>
           </div>
           <div class="form-row">
             <label>Tiêu đề Video / Bài Review</label>
@@ -278,6 +291,20 @@
             <textarea id="scanText" rows="4" placeholder="Dán phần mô tả có chứa link https://shopee.vn/product/200101/310001 hoặc https://shopee.vn/Ten-SP-i.200101.310001 hoặc https://s.shopee.vn/..." required></textarea>
           </div>
           <button type="submit" class="btn btn-primary full-width">🔍 Phân Tích Link & Cập Nhật Thống Kê KOL</button>
+        </form>
+
+        <!-- Subtab 1b: Bulk CSV Import -->
+        <form id="formImportKolCsv" class="subtab-content">
+          <p class="section-hint">Nhập hàng loạt bài đăng KOL đa nền tảng (Facebook, Instagram, TikTok, YouTube) theo định dạng CSV:</p>
+          <div class="form-row">
+            <label>Chọn file .csv hoặc dán trực tiếp nội dung CSV bên dưới</label>
+            <input type="file" id="kolCsvFile" accept=".csv,.txt" />
+          </div>
+          <div class="form-row">
+            <label>Nội dung CSV (cột: <code>kol_name,handle,platform,followers,content_title,content_url,views,shopee_url</code>)</label>
+            <textarea id="kolCsvText" rows="5" placeholder="kol_name,handle,platform,followers,content_title,content_url,views,shopee_url&#10;Chị Ca Nô,@chicano,Facebook,450000,Review Hũ Tài Lộc,https://fb.com/post/1,85000,https://shopee.vn/product/200680060/56320331226" required></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary full-width">📥 Nhập Hàng Loạt KOL Đa Nền Tảng</button>
         </form>
 
         <!-- Subtab 2: YouTube Data API Channel Scan -->

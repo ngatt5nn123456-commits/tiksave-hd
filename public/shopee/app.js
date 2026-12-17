@@ -291,8 +291,13 @@ async function loadProducts() {
         <td>${renderSparklineSVG(p.sparkline_14d, p.growth_rate_7d >= 0 ? "#059669" : "#dc2626")}</td>
         <td><span class="growth-badge ${growthCls}">${growthSign}${p.growth_rate_7d}%</span></td>
         <td>
-          <div class="kol-pill">🎥 ${p.kol_count} KOL</div>
-          <div style="font-size:11px;color:#6b7280;margin-top:2px">${fmtCompactNum(p.kol_views)} views</div>
+          ${
+            p.kol_count > 0
+              ? `<div class="kol-pill">🎥 ${p.kol_count} KOL</div>
+                 <div style="font-size:11px;color:#6b7280;margin-top:2px">${fmtCompactNum(p.kol_views)} views</div>`
+              : `<div class="kol-empty-badge">Chưa quét</div>
+                 <div><button type="button" class="btn-add-kol-inline stop-prop" data-kol-url="${esc(p.product_url)}">+ Gắn KOL</button></div>`
+          }
         </td>
         <td class="row-actions">
           <div style="display:flex;gap:6px">
@@ -311,6 +316,15 @@ async function loadProducts() {
       if (!url) return;
       await navigator.clipboard.writeText(url);
       showToast("Đã copy link sản phẩm: " + url);
+    });
+  });
+
+  tbody.querySelectorAll(".btn-add-kol-inline").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const url = btn.dataset.kolUrl || "";
+      document.getElementById("scanText").value = `Link sản phẩm Shopee: ${url}`;
+      openModal("modalKolScanner");
     });
   });
 
@@ -509,6 +523,7 @@ function bindEvents() {
         st.classList.add("active");
         const map = {
           "scan-post": "formScanPost",
+          "import-csv": "formImportKolCsv",
           "scan-yt": "formScanYoutube",
           "new-kol": "formNewKol",
           "manual-prod": "formManualProduct",
@@ -594,6 +609,7 @@ function bindEvents() {
     try {
       const res = await apiPost("/api/shopee/kols/scan-text", {
         kol_id: Number(document.getElementById("scanKolSelect").value),
+        platform: document.getElementById("scanPlatform")?.value || "",
         content_title: document.getElementById("scanTitle").value,
         content_url: document.getElementById("scanContentUrl").value,
         views: Number(document.getElementById("scanViews").value || 0),
@@ -609,6 +625,34 @@ function bindEvents() {
       showResultBox("kolScanResultBox", err.message, true);
     }
   });
+
+  // CSV file loader + Form: Bulk KOL CSV Import
+  const csvFileEl = document.getElementById("kolCsvFile");
+  if (csvFileEl) {
+    csvFileEl.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      document.getElementById("kolCsvText").value = await file.text();
+    });
+  }
+  const csvForm = document.getElementById("formImportKolCsv");
+  if (csvForm) {
+    csvForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await apiPost("/api/shopee/kols/import-csv", {
+          csv_text: document.getElementById("kolCsvText").value,
+        });
+        showResultBox(
+          "kolScanResultBox",
+          `Đã nhập ${res.imported_kols} KOL đa nền tảng, khớp thành công ${res.matched_promos} lượt quảng bá!`
+        );
+        await Promise.all([loadOverview(), loadProducts(), loadKols()]);
+      } catch (err) {
+        showResultBox("kolScanResultBox", err.message, true);
+      }
+    });
+  }
 
   // Form: Scan YouTube Channel
   document.getElementById("formScanYoutube").addEventListener("submit", async (e) => {

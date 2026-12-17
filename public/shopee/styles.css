@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg: #f4f6f9;
   --surface: #ffffff;
   --border: #e5e8ef;
@@ -512,6 +512,32 @@ input:focus, select:focus, textarea:focus {
   padding: 4px 10px;
   border-radius: 99px;
   font-size: 12px;
+}
+
+.kol-empty-badge {
+  display: inline-block;
+  font-size: 11px;
+  color: var(--muted);
+  background: #f3f4f6;
+  padding: 2px 8px;
+  border-radius: 99px;
+}
+
+.btn-add-kol-inline {
+  margin-top: 4px;
+  display: inline-block;
+  border: 1px dashed #93c5fd;
+  background: #eff6ff;
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-add-kol-inline:hover {
+  background: #dbeafe;
 }
 
 /* Category & Market Charts */

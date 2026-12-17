@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 from datetime import date
 from urllib.parse import unquote
@@ -121,6 +123,7 @@ def scan_and_record_kol_post(payload: dict) -> dict:
     likes = int(payload.get("likes") or 0)
     published_at = (payload.get("published_at") or date.today().isoformat()).strip()
     resolve_network = bool(payload.get("resolve_network", True))
+    post_platform = (payload.get("platform") or "").strip()
 
     extracted = extract_shopee_items_from_text(description_text, resolve_network=resolve_network)
     matched_products = []
@@ -161,7 +164,7 @@ def scan_and_record_kol_post(payload: dict) -> dict:
                     content_title,
                     content_url,
                     ref["original_url"],
-                    kol_row["platform"],
+                    kol_row["platform"] if not post_platform else post_platform,
                     views,
                     likes,
                     est_clicks,
@@ -254,4 +257,65 @@ def scan_youtube_channel_for_shopee_links(kol_id: int, youtube_channel_id: str, 
         "videos_scanned": len(video_ids),
         "matched_count": len(total_matched),
         "matched_products": total_matched,
+    }
+
+
+def bulk_import_kol_csv(csv_text: str) -> dict:
+    """
+    Imports multi-platform KOL promotions (Facebook, Instagram, TikTok, YouTube, Threads) from CSV.
+    Columns: kol_name, handle, platform, followers, content_title, content_url, views, shopee_url
+    """
+    reader = csv.DictReader(io.StringIO((csv_text or "").strip()))
+    if not reader.fieldnames:
+        raise ValueError("File/nội dung CSV trống hoặc thiếu dòng tiêu đề.")
+
+    imported_kols = 0
+    matched_promos = 0
+    skipped = 0
+
+    for row in reader:
+        norm = {str(k).strip().lower(): (v or "").strip() for k, v in row.items() if k}
+        kol_name = norm.get("kol_name") or norm.get("ten_kol") or norm.get("name") or ""
+        handle = norm.get("handle") or ""
+        platform = norm.get("platform") or norm.get("nen_tang") or "Facebook"
+        followers = int(float(norm.get("followers") or 0))
+        content_title = norm.get("content_title") or norm.get("tieu_de") or f"Bài đăng {platform}"
+        content_url = norm.get("content_url") or norm.get("link_bai_dang") or ""
+        views = int(float(norm.get("views") or norm.get("luot_xem") or 0))
+        shopee_url = norm.get("shopee_url") or norm.get("link_shopee") or ""
+
+        if not kol_name or not shopee_url:
+            skipped += 1
+            continue
+        if not handle:
+            handle = "@" + re.sub(r"[^a-zA-Z0-9_]", "", kol_name.lower())[:20]
+
+        kol = create_or_update_kol(
+            {
+                "name": kol_name,
+                "handle": handle,
+                "platform": platform,
+                "followers": followers,
+                "channel_url": content_url,
+            }
+        )
+        imported_kols += 1
+
+        res = scan_and_record_kol_post(
+            {
+                "kol_id": kol["id"],
+                "platform": platform,
+                "content_title": content_title,
+                "content_url": content_url or f"https://social.local/{platform.lower()}/{kol['id']}",
+                "description_text": shopee_url,
+                "views": views,
+                "resolve_network": True,
+            }
+        )
+        matched_promos += res["matched_count"]
+
+    return {
+        "imported_kols": imported_kols,
+        "matched_promos": matched_promos,
+        "skipped": skipped,
     }

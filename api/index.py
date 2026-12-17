@@ -23,6 +23,7 @@ from backend.addlivetag_client import lookup_addlivetag_product, sync_addlivetag
 from backend.database import get_all_settings_masked, init_db, set_setting
 from backend.exporter import generate_excel_report
 from backend.kol_tracker import (
+    bulk_import_kol_csv,
     create_or_update_kol,
     parse_shopee_ids_from_url,
     scan_and_record_kol_post,
@@ -261,6 +262,9 @@ class handler(BaseHTTPRequestHandler):
                     self._send_json(200, {"ok": True, "kol": kol})
                 elif path == "/api/shopee/kols/scan-text":
                     res = scan_and_record_kol_post(body)
+                    self._send_json(200, {"ok": True, **res})
+                elif path == "/api/shopee/kols/import-csv":
+                    res = bulk_import_kol_csv(body.get("csv_text") or "")
                     self._send_json(200, {"ok": True, **res})
                 elif path == "/api/shopee/kols/scan-youtube":
                     kol_id = int(body["kol_id"])
