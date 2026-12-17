@@ -34,7 +34,7 @@ const esc = (str) =>
 
 function buildShopeeAffUrl(productUrl) {
   const affId = (localStorage.getItem("shopee_affiliate_id") || "").trim();
-  const subId = (localStorage.getItem("shopee_sub_id") || "zalo").trim();
+  const subId = (localStorage.getItem("shopee_sub_id") || "").trim();
   if (!affId || !productUrl) return "";
   const cleanUrl = productUrl.split("?")[0];
   let out = `https://s.shopee.vn/an_redir?origin_link=${encodeURIComponent(cleanUrl)}&affiliate_id=${encodeURIComponent(affId)}`;
@@ -522,7 +522,7 @@ async function loadSettings() {
   }
   const subIdEl = document.getElementById("setShopeeSubId");
   if (subIdEl) {
-    subIdEl.value = s.shopee_sub_id || localStorage.getItem("shopee_sub_id") || "zalo";
+    subIdEl.value = s.shopee_sub_id || localStorage.getItem("shopee_sub_id") || "";
   }
 }
 
@@ -847,7 +847,7 @@ function bindEvents() {
         localStorage.setItem("addlivetag_api_key", altVal);
       }
       const affIdVal = (document.getElementById("setShopeeAffId")?.value || "").trim();
-      const subIdVal = (document.getElementById("setShopeeSubId")?.value || "zalo").trim();
+      const subIdVal = (document.getElementById("setShopeeSubId")?.value || "").trim();
       localStorage.setItem("shopee_affiliate_id", affIdVal);
       localStorage.setItem("shopee_sub_id", subIdVal);
       await apiPost("/api/shopee/settings", {
