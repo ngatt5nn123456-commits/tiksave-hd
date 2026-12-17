@@ -787,7 +787,8 @@ function bindEvents() {
         state.selectedCategoryId = String(catId);
         document.getElementById("filterSearch").value = kw;
         closeModal("modalAddProduct");
-        showToast(`Đã kéo ${res.synced_count} sản phẩm "${kw}" — đang hiển thị danh sách!`);
+        const skipTxt = res.skipped_count > 0 ? ` (đã lọc bỏ ${res.skipped_count} SP không còn tồn tại)` : "";
+        showToast(`Đã kéo ${res.synced_count} SP còn tồn tại cho "${kw}"${skipTxt}!`);
         await Promise.all([loadOverview(), loadProducts()]);
       } catch (err) {
         showResultBox("prodSyncResultBox", err.message, true);

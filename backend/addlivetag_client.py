@@ -4,6 +4,7 @@ from backend.database import get_db, get_setting
 
 ADDLIVETAG_MARKET_URL = "https://data.addlivetag.com/search/market.php"
 ADDLIVETAG_PRODUCT_URL = "https://data.addlivetag.com/product-data/product-data.php"
+ADDLIVETAG_BATCH_URL = "https://data.addlivetag.com/product-data/product-data-batch.php"
 
 
 def _get_api_key(override_key: str | None = None) -> str:
@@ -15,6 +16,40 @@ def _get_api_key(override_key: str | None = None) -> str:
             "Chưa cấu hình AddLiveTag / Sàn Cam API Key. Vui lòng nhập trong mục Cấu hình API."
         )
     return key
+
+
+def filter_existing_item_ids(item_ids: list[int], api_key: str) -> set[int] | None:
+    """
+    Verifies which item_ids still exist on Shopee using AddLiveTag product-data-batch.php.
+    Returns set of valid item_ids, or None if batch verification is temporarily unavailable.
+    """
+    if not item_ids:
+        return set()
+    valid_ids = set()
+    try:
+        for i in range(0, len(item_ids), 100):
+            chunk = [str(x) for x in item_ids[i : i + 100]]
+            resp = requests.post(
+                ADDLIVETAG_BATCH_URL,
+                json={"item_ids": chunk},
+                headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+                timeout=25,
+            )
+            if resp.status_code != 200:
+                return None
+            bdata = resp.json()
+            for entry in bdata.get("products") or []:
+                pi = entry.get("productInfo") or {}
+                if (
+                    entry.get("status") == "success"
+                    and entry.get("dataSource") != "fallback"
+                    and pi.get("price")
+                    and float(pi.get("price") or 0) > 0
+                ):
+                    valid_ids.add(int(entry["itemId"]))
+        return valid_ids
+    except requests.RequestException:
+        return None
 
 
 def sync_addlivetag_market(
@@ -46,7 +81,18 @@ def sync_addlivetag_market(
     if data.get("status") != "success":
         raise RuntimeError(data.get("message") or "Lỗi trả về từ AddLiveTag Market API.")
 
-    products = data.get("products") or []
+    raw_products = data.get("products") or []
+    candidates = [
+        p for p in raw_products
+        if p.get("itemId") and p.get("productName") and float(p.get("price") or p.get("priceMin") or 0) > 0
+    ]
+    valid_ids = filter_existing_item_ids([int(p["itemId"]) for p in candidates], key)
+    if valid_ids is not None:
+        products = [p for p in candidates if int(p["itemId"]) in valid_ids]
+    else:
+        products = candidates
+    skipped_count = len(raw_products) - len(products)
+
     today_str = date.today().isoformat()
     synced_count = 0
     normalized_items = []
@@ -187,6 +233,7 @@ def sync_addlivetag_market(
 
     return {
         "synced_count": synced_count,
+        "skipped_count": skipped_count,
         "keyword": keyword,
         "cached": bool(data.get("cached")),
         "products": normalized_items,
@@ -213,6 +260,8 @@ def lookup_addlivetag_product(url_or_id: str, api_key: str | None = None) -> dic
     info = data.get("productInfo")
     if data.get("status") != "success" or not info:
         raise ValueError(data.get("message") or "Không tìm thấy thông tin sản phẩm từ Sàn Cam API.")
+    if info.get("dataSource") == "fallback" or not info.get("price") or float(info.get("price") or 0) <= 0:
+        raise ValueError("Sản phẩm này không còn tồn tại hoặc đã ngừng bán trên Shopee.")
 
     price = int(round(float(info.get("price") or 0)))
     comm_amount = float(info.get("commission") or 0)
